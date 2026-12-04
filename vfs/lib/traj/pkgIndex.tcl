@@ -1,1 +1,1 @@
-package ifneeded traj 1.1 [list source [file join $dir traj.tcl]]
+package ifneeded traj 1.2 [list source [file join $dir traj.tcl]]

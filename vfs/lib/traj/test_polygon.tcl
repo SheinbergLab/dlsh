@@ -28,8 +28,7 @@ set PI 3.141592653589793238
 
 puts "0. registration + version"
 ok [traj::has polygon] "polygon is registered"
-ok {[package present traj] eq "1.1"} "traj provides 1.1 (polygon plugin)"
-ok [expr {"1.1" in [list [package present traj]]}] "version string"
+ok [package vsatisfies [package present traj] 1.1] "traj provides >= 1.1 (polygon plugin)"
 
 # ------------------------------------------------------------------
 puts "1. ring geometry (hexagon, radius 8, vertex 0 at the top)"
