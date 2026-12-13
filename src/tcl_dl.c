@@ -18,6 +18,7 @@
 #include <unistd.h>
 #endif
 #include <string.h>
+#include <ctype.h>
 #include <math.h>
 
 #ifdef WIN32
@@ -846,6 +847,8 @@ static int tclRegexpList(ClientData data, Tcl_Interp * interp, int objc,
 			 Tcl_Obj * const objv[]);
 static int tclScanList(ClientData data, Tcl_Interp * interp, int objc,
 		       Tcl_Obj * const objv[]);
+static int tclScanFields(ClientData data, Tcl_Interp * interp, int objc,
+			 Tcl_Obj * const objv[]);
 
 
 /* Interpreter teardown -- NOT CURRENTLY CALLED.  Read this before wiring it
@@ -1420,6 +1423,8 @@ int Dl_Init(Tcl_Interp *interp)
 		       (ClientData) DL_SCAN_HEX, NULL);
   Tcl_CreateObjCommand(interp, "dl_scanBinary", tclScanList,
 		       (ClientData) DL_SCAN_BINARY, NULL);
+  Tcl_CreateObjCommand(interp, "dl_scanFields", tclScanFields,
+		       (ClientData) NULL, NULL);
 
   Dm_Init(interp);		/* add the matrix functions */
 
@@ -9998,6 +10003,302 @@ static DYN_LIST *dynListScanString(Tcl_Interp *interp, DYN_LIST *dl,
   }
   
   return(newlist);
+}
+
+
+/*****************************************************************************
+ *
+ * FUNCTION
+ *    tclScanFields
+ *
+ * ARGS
+ *    Tcl Args
+ *
+ * TCL FUNCTION
+ *    dl_scanFields ?-sep chars? ?-types {type ...}? ?-n count? ?-double?
+ *                  ?-missing value? ?-valid? strings
+ *
+ * DESCRIPTION
+ *    Scans every string of a string list as a record of fields and returns
+ *    the fields as COLUMNS: a list of lists whose j-th list holds field j
+ *    of every record, one element per input string, so the columns stay
+ *    aligned with the input (and with anything else aligned to it, such as
+ *    the records' times). The dl_scan* family read one number per string;
+ *    this reads them all.
+ *
+ *    -sep chars   the separator characters, any of which ends a field (as
+ *                 for Tcl's split). Default: whitespace. When every
+ *                 separator character is whitespace, runs of separators
+ *                 count as one and leading/trailing ones are ignored; with
+ *                 any other separator every separator ends a field, so
+ *                 "1,,3" has an empty second field.
+ *    -types list  one type per field, in order: float, double, int,
+ *                 string, or skip (read past, no column). Fields past the
+ *                 list are ignored.
+ *    -n count     without -types: how many float columns. Default: the
+ *                 largest field count of any record.
+ *    -double      without -types: double columns instead of float.
+ *    -missing v   the value of a numeric field that is absent, empty or
+ *                 not entirely a number (an int field must be integral).
+ *                 Default NaN; an int column, which has no NaN, uses 0
+ *                 when the value is NaN. A missing string field is "".
+ *    -valid       append one more column, long: 1 where every field the
+ *                 call asked for (skip aside) was present and parsed.
+ *
+ *****************************************************************************/
+
+enum SF_TYPES { SF_FLOAT, SF_DOUBLE, SF_INT, SF_STRING, SF_SKIP };
+
+/* Trim [*f,*e) of whitespace and copy it to a terminated string: buf when it
+   fits, else allocated (returned in *tmp, for the caller to free). */
+static char *scanFieldsCopy(const char *f, const char *e, char *buf,
+			    size_t bufsize, char **tmp)
+{
+  size_t len;
+  char *s;
+  *tmp = NULL;
+  while (f < e && isspace((unsigned char) *f)) f++;
+  while (e > f && isspace((unsigned char) e[-1])) e--;
+  len = (size_t) (e - f);
+  if (len < bufsize) s = buf;
+  else s = *tmp = (char *) ckalloc(len + 1);
+  memcpy(s, f, len);
+  s[len] = '\0';
+  return s;
+}
+
+/* Parse a numeric field: 1 and *v when it is entirely a number (for an
+   int, an integral one in range), else 0. */
+static int scanFieldsNumber(const char *s, int type, double *v)
+{
+  char *end;
+  if (!*s) return 0;
+  if (type == SF_INT) {
+    long long l = strtoll(s, &end, 10);
+    if (*end == '\0') {
+      if (l < INT_MIN || l > INT_MAX) return 0;
+      *v = (double) l;
+      return 1;
+    }
+    /* "3.0": accepted when integral */
+    *v = strtod(s, &end);
+    return (*end == '\0' && isfinite(*v) && *v == floor(*v) &&
+	    *v >= INT_MIN && *v <= INT_MAX);
+  }
+  *v = strtod(s, &end);
+  return *end == '\0';
+}
+
+/* An int column's value for v: 0 where v is NaN or out of range. */
+static int scanFieldsInt(double v)
+{
+  return (isnan(v) || v < INT_MIN || v > INT_MAX) ? 0 : (int) v;
+}
+
+/* Walk one record's fields. With cols == NULL only counts them. Otherwise
+   appends one element to each requested column and returns 1 when every
+   requested field was present and parsed. */
+static int scanFieldsRecord(const char *s, const char *sep, int collapse,
+			    int nf, const int *types, DYN_LIST **cols,
+			    double missing, int *count)
+{
+  const char *p = s ? s : "", *f;
+  char buf[128], *tmp, *str;
+  int j, k = 0, c = 0, ok = 1;
+  double v;
+
+  if (collapse) while (*p && strchr(sep, *p)) p++;
+  if (!(collapse && !*p)) {
+    for (;;) {
+      f = p;
+      while (*p && !strchr(sep, *p)) p++;
+      if (cols && k < nf && types[k] != SF_SKIP) {
+	str = scanFieldsCopy(f, p, buf, sizeof(buf), &tmp);
+	switch (types[k]) {
+	case SF_STRING:
+	  dfuAddDynListString(cols[c], str);
+	  break;
+	default:
+	  if (!scanFieldsNumber(str, types[k], &v)) { v = missing; ok = 0; }
+	  if (types[k] == SF_FLOAT) dfuAddDynListFloat(cols[c], (float) v);
+	  else if (types[k] == SF_DOUBLE) dfuAddDynListDouble(cols[c], v);
+	  else dfuAddDynListLong(cols[c], scanFieldsInt(v));
+	  break;
+	}
+	if (tmp) ckfree(tmp);
+      }
+      if (cols && k < nf && types[k] != SF_SKIP) c++;
+      k++;
+      if (!*p) break;
+      p++;			/* past the separator */
+      if (collapse) {
+	while (*p && strchr(sep, *p)) p++;
+	if (!*p) break;
+      }
+    }
+  }
+  if (count) *count = k;
+  if (!cols) return 1;
+  /* the fields this record lacks */
+  for (j = k; j < nf; j++) {
+    if (types[j] == SF_SKIP) continue;
+    ok = 0;
+    switch (types[j]) {
+    case SF_STRING: dfuAddDynListString(cols[c], ""); break;
+    case SF_FLOAT:  dfuAddDynListFloat(cols[c], (float) missing); break;
+    case SF_DOUBLE: dfuAddDynListDouble(cols[c], missing); break;
+    default:        dfuAddDynListLong(cols[c], scanFieldsInt(missing));
+    }
+    c++;
+  }
+  return ok;
+}
+
+static int tclScanFields(ClientData data, Tcl_Interp * interp, int objc,
+			 Tcl_Obj * const objv[])
+{
+  static const char *const options[] = {
+    "-sep", "-types", "-n", "-double", "-missing", "-valid", NULL
+  };
+  enum options { SF_O_SEP, SF_O_TYPES, SF_O_N, SF_O_DOUBLE, SF_O_MISSING,
+		 SF_O_VALID };
+  static const char *const typenames[] = {
+    "float", "double", "int", "string", "skip", NULL
+  };
+  static const int typedf[] = { DF_FLOAT, DF_DOUBLE, DF_LONG, DF_STRING, -1 };
+  const char *sep = " \t\r\n";
+  const char *procname = Tcl_GetString(objv[0]);
+  Tcl_Obj *typesObj = NULL;
+  int nf = -1, use_double = 0, want_valid = 0, collapse = 1;
+  int index, i, j, k, n, ncols, c;
+  int *types;
+  double missing = NAN;
+  DYN_LIST *dl, *result, **cols, *valid = NULL;
+  char **strs;
+
+  for (i = 1; i < objc; i++) {
+    const char *name = Tcl_GetString(objv[i]);
+    if (name[0] != '-') break;
+    if (Tcl_GetIndexFromObj(interp, objv[i], options, "option", 0,
+			    &index) != TCL_OK) return TCL_ERROR;
+    if ((enum options) index != SF_O_DOUBLE &&
+	(enum options) index != SF_O_VALID && i + 1 >= objc) {
+      Tcl_AppendResult(interp, procname, ": ", name, " needs a value",
+		       (char *) NULL);
+      return TCL_ERROR;
+    }
+    switch ((enum options) index) {
+    case SF_O_SEP:
+      sep = Tcl_GetString(objv[++i]);
+      if (!*sep) {
+	Tcl_AppendResult(interp, procname,
+			 ": -sep needs at least one character", (char *) NULL);
+	return TCL_ERROR;
+      }
+      break;
+    case SF_O_TYPES:
+      typesObj = objv[++i];
+      break;
+    case SF_O_N:
+      if (Tcl_GetIntFromObj(interp, objv[++i], &nf) != TCL_OK) return TCL_ERROR;
+      if (nf < 1) {
+	Tcl_AppendResult(interp, procname, ": -n wants a count of 1 or more",
+			 (char *) NULL);
+	return TCL_ERROR;
+      }
+      break;
+    case SF_O_DOUBLE:
+      use_double = 1;
+      break;
+    case SF_O_MISSING:
+      {
+	const char *m = Tcl_GetString(objv[++i]);
+	if (!strcasecmp(m, "nan")) missing = NAN;
+	else if (Tcl_GetDoubleFromObj(interp, objv[i], &missing) != TCL_OK)
+	  return TCL_ERROR;
+      }
+      break;
+    case SF_O_VALID:
+      want_valid = 1;
+      break;
+    }
+  }
+  if (objc - i != 1) {
+    Tcl_WrongNumArgs(interp, 1, objv,
+		     "?-sep chars? ?-types {type ...}? ?-n count? ?-double? "
+		     "?-missing value? ?-valid? strings");
+    return TCL_ERROR;
+  }
+  if (typesObj && (nf > 0 || use_double)) {
+    Tcl_AppendResult(interp, procname,
+		     ": -types gives every column's type; -n and -double "
+		     "are for calls without it", (char *) NULL);
+    return TCL_ERROR;
+  }
+  if (tclFindDynList(interp, Tcl_GetString(objv[i]), &dl) != TCL_OK)
+    return TCL_ERROR;
+  if (DYN_LIST_DATATYPE(dl) != DF_STRING) {
+    Tcl_AppendResult(interp, procname, ": ", Tcl_GetString(objv[i]),
+		     " is not a string list", (char *) NULL);
+    return TCL_ERROR;
+  }
+
+  for (k = 0; sep[k]; k++)
+    if (!isspace((unsigned char) sep[k])) { collapse = 0; break; }
+  n = DYN_LIST_N(dl);
+  strs = (char **) DYN_LIST_VALS(dl);
+
+  if (typesObj) {
+    Tcl_Size tn;
+    Tcl_Obj **tv;
+    if (Tcl_ListObjGetElements(interp, typesObj, &tn, &tv) != TCL_OK)
+      return TCL_ERROR;
+    if (tn < 1) {
+      Tcl_AppendResult(interp, procname, ": -types is empty", (char *) NULL);
+      return TCL_ERROR;
+    }
+    nf = (int) tn;
+    types = (int *) ckalloc(sizeof(int) * nf);
+    for (j = 0; j < nf; j++) {
+      if (Tcl_GetIndexFromObj(interp, tv[j], typenames, "type", 0,
+			      &index) != TCL_OK) {
+	ckfree((char *) types);
+	return TCL_ERROR;
+      }
+      types[j] = index;
+    }
+  }
+  else {
+    if (nf < 0) {
+      nf = 0;
+      for (k = 0; k < n; k++) {
+	int cnt;
+	scanFieldsRecord(strs[k], sep, collapse, 0, NULL, NULL, missing, &cnt);
+	if (cnt > nf) nf = cnt;
+      }
+    }
+    types = (int *) ckalloc(sizeof(int) * (nf > 0 ? nf : 1));
+    for (j = 0; j < nf; j++) types[j] = use_double ? SF_DOUBLE : SF_FLOAT;
+  }
+
+  for (ncols = 0, j = 0; j < nf; j++) if (types[j] != SF_SKIP) ncols++;
+  result = dfuCreateDynList(DF_LIST, ncols + 1);
+  cols = (DYN_LIST **) ckalloc(sizeof(DYN_LIST *) * (ncols > 0 ? ncols : 1));
+  for (c = 0, j = 0; j < nf; j++)
+    if (types[j] != SF_SKIP)
+      cols[c++] = dfuCreateDynList(typedf[types[j]], n > 0 ? n : 1);
+  if (want_valid) valid = dfuCreateDynList(DF_LONG, n > 0 ? n : 1);
+
+  for (k = 0; k < n; k++) {
+    int ok = scanFieldsRecord(strs[k], sep, collapse, nf, types, cols,
+			      missing, NULL);
+    if (valid) dfuAddDynListLong(valid, ok);
+  }
+  for (c = 0; c < ncols; c++) dfuMoveDynListList(result, cols[c]);
+  if (valid) dfuMoveDynListList(result, valid);
+  ckfree((char *) cols);
+  ckfree((char *) types);
+  return tclPutList(interp, result);
 }
 
 

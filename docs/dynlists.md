@@ -242,6 +242,41 @@ you run on *that* never touch the handle.
 
 ---
 
+## Text records into columns
+
+Datapoints are often published as delimited text (`"x,y,show"`), and a file
+gives back a string list of them. `dl_scanFields` scans the whole list into
+columns in one call, instead of a Tcl loop of `split` (the other `dl_scan*`
+commands read one number per string; this reads every field):
+
+```tcl
+set recs [dl_slist "1.5,2,touch" "3,4,stick" "idle"]
+set cols [dl_scanFields -sep , -types {float int string} -valid $recs]
+dl_tcllist $cols:0                      ;# 1.5 3.0 NaN
+dl_tcllist $cols:2                      ;# touch stick {}
+dl_tcllist $cols:3                      ;# 1 1 0   (-valid, last)
+```
+
+Each column has one element per input string, so the columns stay aligned
+with the records and with anything else aligned to them (their times). A
+numeric field that is absent, empty, or not entirely a number gets the
+`-missing` value: NaN by default, 0 in an `int` column, which has no NaN. A
+missing string field is `""`. `-valid` appends a `long` column that is 1
+where every field asked for was present and parsed -- the mask to
+`dl_select` complete records with. (Test NaN with `dl_eq $c $c`, not
+`expr`, which refuses a NaN operand.)
+
+| Option | Meaning |
+|---|---|
+| `-sep chars` | separator characters, any of which ends a field (default whitespace). All-whitespace separators collapse runs and ignore the ends; any other separator ends a field every time, so `"1,,3"` has an empty middle field |
+| `-types {type ...}` | a type per field: `float`, `double`, `int` (integral values only), `string`, or `skip` (no column). Fields past the list are ignored |
+| `-n count` | without `-types`: the number of float columns (default: the most fields in any record) |
+| `-double` | without `-types`: double columns instead of float |
+| `-missing v` | the value for a missing or non-numeric numeric field |
+| `-valid` | append the complete-record mask as a last column |
+
+---
+
 ## Quick reference
 
 | You want | Write |
@@ -252,6 +287,7 @@ you run on *that* never touch the handle.
 | an independent copy | `dl_copy $x` |
 | its length | `dl_length $x` |
 | Tcl-side data | `dl_tcllist $x` |
+| delimited text records as typed columns | `dl_scanFields -sep , -types {...} $strings` |
 | free it now | `dl_delete $x` |
 | clear top-level temporaries | `dl_clean` |
 
