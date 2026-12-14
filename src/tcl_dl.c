@@ -4051,13 +4051,53 @@ static int tclCreateDynList (ClientData data, Tcl_Interp *interp,
 	       (Tcl_VarTraceProc *) tclDeleteLocalDynList, 
 	       (ClientData) strdup(listname));
   
-  for (i = startindex; i < argc; i++) {
-    if (argv[i][0]) {		/* as int as it's not the empty string */
-      if (Tcl_VarEval(interp, "dl_append ", listname, " {", argv[i], "}",
-		      (char *) NULL) != TCL_OK) {
-	return TCL_ERROR;
-      }
+  /*
+   * Append the elements -- as data, never as script. This used to build
+   * and evaluate "dl_append name {elem}" per element, so an element with
+   * an unbalanced brace was an error, a backslash-newline became a space,
+   * and a crafted element ran as a command. Empty strings are skipped, as
+   * they always were.
+   */
+  if (datatype != DF_LIST) {
+    /* Plain values: one direct dl_append over them all. tclAppendDynList
+       parses each with Tcl_GetInt/Tcl_GetDouble or copies it (strings),
+       exactly as the evaluated dl_append did. */
+    /* a bare "dl_create" has argc < startindex: count no elements */
+    int nel = argc > startindex ? argc - startindex : 0;
+    const char **av = (const char **) ckalloc(sizeof(char *) * (nel + 3));
+    int ac = 0, rc = TCL_OK;
+    av[ac++] = "dl_append";
+    av[ac++] = listname;
+    for (i = startindex; i < argc; i++)
+      if (argv[i][0]) av[ac++] = argv[i];
+    av[ac] = NULL;
+    if (ac > 2)
+      rc = tclAppendDynList((ClientData) DL_APPEND, interp, ac, (char **) av);
+    ckfree((char *) av);
+    if (rc != TCL_OK) return TCL_ERROR;
+  }
+  else {
+    /* Lists: each element names a list (or is a literal one) and is
+       resolved by the dl_append command, one call per element as before,
+       so the wide-type guard still sees the list built so far and parses
+       a literal at matching precision. Tcl_EvalObjv passes the element as
+       one word and does not parse it. */
+    Tcl_Obj *ov[3];
+    int rc = TCL_OK;
+    ov[0] = Tcl_NewStringObj("dl_append", -1);
+    ov[1] = Tcl_NewStringObj(listname, -1);
+    Tcl_IncrRefCount(ov[0]);
+    Tcl_IncrRefCount(ov[1]);
+    for (i = startindex; i < argc && rc == TCL_OK; i++) {
+      if (!argv[i][0]) continue;
+      ov[2] = Tcl_NewStringObj(argv[i], -1);
+      Tcl_IncrRefCount(ov[2]);
+      rc = Tcl_EvalObjv(interp, 3, ov, 0);
+      Tcl_DecrRefCount(ov[2]);
     }
+    Tcl_DecrRefCount(ov[0]);
+    Tcl_DecrRefCount(ov[1]);
+    if (rc != TCL_OK) return TCL_ERROR;
   }
 
   dlRefSetObjResult(interp, dl);
@@ -10320,9 +10360,9 @@ static int tclScanFields(ClientData data, Tcl_Interp * interp, int objc,
  * DESCRIPTION
  *    Splits one string into a string list of records, in C: the text of a
  *    file or a text datapoint into lines, ready for dl_scanFields. Unlike
- *    dl_slist {*}[split ...] it makes no Tcl list of the records and never
- *    evaluates their text, so a record may hold any characters, braces and
- *    backslashes included.
+ *    dl_slist {*}[split ...] it makes no Tcl list of the records, so it is
+ *    several times faster on large text. A record may hold any characters,
+ *    braces and backslashes included.
  *
  *    -sep chars   the separator characters (ASCII), any of which ends a
  *                 record, as for Tcl's split. Default: newline. When "\n"

@@ -285,11 +285,15 @@ set cols [dl_scanFields -sep , -types {int float string} $recs]
 
 It splits on newline by default and drops a trailing `\r`, so CRLF text
 works. Empty records are skipped unless you pass `-keepEmpty`, which matches
-Tcl's `split`. `-sep chars` takes any ASCII separator characters. Don't
-build the records with `dl_slist {*}[split $text \n]`. `dl_slist` evaluates
-each element as a script, so a line with an unbalanced brace raises an
-error, a line can run code, and it is more than ten times slower on large
-input.
+Tcl's `split`. `-sep chars` takes any ASCII separator characters. It is
+faster than `dl_slist {*}[split $text \n]` because it never builds a Tcl
+list of the lines. Note that `dl_slist`, like the rest of the `dl_create`
+family, skips empty-string elements.
+
+Before December 2026, `dl_create` and its shorthands (`dl_slist`,
+`dl_ilist`, `dl_llist`, …) evaluated each element as a script. An element
+with an unbalanced brace raised an error, a backslash-newline became a
+space, and an element could run code. They now take every element as data.
 
 For a whole file, `dg_readCSV` does both steps and returns a dyngroup with
 one list per column. It takes column names from the header line. Each
@@ -326,7 +330,6 @@ set g [dg_readCSV -sep " " -header 0 -names {x y} points.dat]
 | `llength $x` on a handle | not a Tcl list; can strand the list |
 | assuming `set b $a` copies | it aliases; use `dl_copy` |
 | assuming `unset x` frees | it drops one claim, not both |
-| `dl_slist {*}$lines` on text you didn't write | `dl_slist` evaluates each element; use `dl_splitString` |
 
 ---
 

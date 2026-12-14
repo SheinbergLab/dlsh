@@ -645,6 +645,7 @@ OFF emits a sidecar dlsh-runtime.zip so the binary signs cleanly" ON)
         test_dl_scanFields
         test_dl_splitString
         test_dg_readCSV
+        test_dl_create_literal
         test_mp_sim_kinematics
         test_dg_concat
         test_dg_names
