@@ -275,6 +275,33 @@ where every field asked for was present and parsed -- the mask to
 | `-missing v` | the value for a missing or non-numeric numeric field |
 | `-valid` | append the complete-record mask as a last column |
 
+To get the records from one block of text, such as a file or a text
+datapoint, use `dl_splitString`. It splits the text into a string list in C:
+
+```tcl
+set f [open trials.csv]; set recs [dl_splitString [read $f]]; close $f
+set cols [dl_scanFields -sep , -types {int float string} $recs]
+```
+
+It splits on newline by default and drops a trailing `\r`, so CRLF text
+works. Empty records are skipped unless you pass `-keepEmpty`, which matches
+Tcl's `split`. `-sep chars` takes any ASCII separator characters. Don't
+build the records with `dl_slist {*}[split $text \n]`. `dl_slist` evaluates
+each element as a script, so a line with an unbalanced brace raises an
+error, a line can run code, and it is more than ten times slower on large
+input.
+
+For a whole file, `dg_readCSV` does both steps and returns a dyngroup with
+one list per column. It takes column names from the header line. Each
+column's type comes from `-types`, or is inferred: `int`, `float` or
+`string`. Quoted fields work with a one-character separator:
+
+```tcl
+set g [dg_readCSV trials.csv]                          ;# names and types inferred
+set g [dg_readCSV -types {int float skip string} trials.csv]
+set g [dg_readCSV -sep " " -header 0 -names {x y} points.dat]
+```
+
 ---
 
 ## Quick reference
@@ -288,6 +315,8 @@ where every field asked for was present and parsed -- the mask to
 | its length | `dl_length $x` |
 | Tcl-side data | `dl_tcllist $x` |
 | delimited text records as typed columns | `dl_scanFields -sep , -types {...} $strings` |
+| text (a file, a datapoint) into records | `dl_splitString $text` |
+| a CSV file into a dyngroup | `dg_readCSV file.csv` |
 | free it now | `dl_delete $x` |
 | clear top-level temporaries | `dl_clean` |
 
@@ -297,6 +326,7 @@ where every field asked for was present and parsed -- the mask to
 | `llength $x` on a handle | not a Tcl list; can strand the list |
 | assuming `set b $a` copies | it aliases; use `dl_copy` |
 | assuming `unset x` frees | it drops one claim, not both |
+| `dl_slist {*}$lines` on text you didn't write | `dl_slist` evaluates each element; use `dl_splitString` |
 
 ---
 

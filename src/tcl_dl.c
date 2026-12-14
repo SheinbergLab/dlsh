@@ -849,6 +849,8 @@ static int tclScanList(ClientData data, Tcl_Interp * interp, int objc,
 		       Tcl_Obj * const objv[]);
 static int tclScanFields(ClientData data, Tcl_Interp * interp, int objc,
 			 Tcl_Obj * const objv[]);
+static int tclSplitString(ClientData data, Tcl_Interp * interp, int objc,
+			  Tcl_Obj * const objv[]);
 
 
 /* Interpreter teardown -- NOT CURRENTLY CALLED.  Read this before wiring it
@@ -1424,6 +1426,8 @@ int Dl_Init(Tcl_Interp *interp)
   Tcl_CreateObjCommand(interp, "dl_scanBinary", tclScanList,
 		       (ClientData) DL_SCAN_BINARY, NULL);
   Tcl_CreateObjCommand(interp, "dl_scanFields", tclScanFields,
+		       (ClientData) NULL, NULL);
+  Tcl_CreateObjCommand(interp, "dl_splitString", tclSplitString,
 		       (ClientData) NULL, NULL);
 
   Dm_Init(interp);		/* add the matrix functions */
@@ -10299,6 +10303,130 @@ static int tclScanFields(ClientData data, Tcl_Interp * interp, int objc,
   ckfree((char *) cols);
   ckfree((char *) types);
   return tclPutList(interp, result);
+}
+
+
+/*****************************************************************************
+ *
+ * FUNCTION
+ *    tclSplitString
+ *
+ * ARGS
+ *    Tcl Args
+ *
+ * TCL FUNCTION
+ *    dl_splitString ?-sep chars? ?-keepEmpty? string
+ *
+ * DESCRIPTION
+ *    Splits one string into a string list of records, in C: the text of a
+ *    file or a text datapoint into lines, ready for dl_scanFields. Unlike
+ *    dl_slist {*}[split ...] it makes no Tcl list of the records and never
+ *    evaluates their text, so a record may hold any characters, braces and
+ *    backslashes included.
+ *
+ *    -sep chars   the separator characters (ASCII), any of which ends a
+ *                 record, as for Tcl's split. Default: newline. When "\n"
+ *                 separates and "\r" does not, a record's trailing "\r" is
+ *                 dropped, so CRLF text splits cleanly.
+ *    -keepEmpty   keep empty records (blank lines, and the one after a
+ *                 final separator), as Tcl's split does. By default they
+ *                 are skipped.
+ *
+ *    Options are read only before the last argument, so the string itself
+ *    may begin with "-".
+ *
+ *****************************************************************************/
+
+/* Append the record [f, f+len) to a string list. */
+static void splitStringAdd(DYN_LIST *dl, const char *f, size_t len)
+{
+  char **vals = (char **) DYN_LIST_VALS(dl);
+  char *str;
+  if (DYN_LIST_N(dl) == DYN_LIST_MAX(dl)) {
+    DYN_LIST_MAX(dl) += DYN_LIST_INCREMENT(dl);
+    vals = (char **) realloc(vals, sizeof(char *) * DYN_LIST_MAX(dl));
+    DYN_LIST_VALS(dl) = vals;
+  }
+  str = (char *) malloc(len + 1);	/* freed by dfuFreeDynList: malloc */
+  memcpy(str, f, len);
+  str[len] = '\0';
+  vals[DYN_LIST_N(dl)++] = str;
+}
+
+static int tclSplitString(ClientData data, Tcl_Interp * interp, int objc,
+			  Tcl_Obj * const objv[])
+{
+  static const char *const options[] = { "-sep", "-keepEmpty", NULL };
+  enum options { SS_O_SEP, SS_O_KEEPEMPTY };
+  const char *procname = Tcl_GetString(objv[0]);
+  const char *sep = "\n", *s, *p, *end, *f, *e;
+  unsigned char issep[256];
+  int keep_empty = 0, crlf, index, i;
+  Tcl_Size len, nsep;
+  DYN_LIST *dl;
+
+  if (objc < 2) {
+    Tcl_WrongNumArgs(interp, 1, objv, "?-sep chars? ?-keepEmpty? string");
+    return TCL_ERROR;
+  }
+  for (i = 1; i < objc - 1; i++) {
+    if (Tcl_GetIndexFromObj(interp, objv[i], options, "option", 0,
+			    &index) != TCL_OK) return TCL_ERROR;
+    switch ((enum options) index) {
+    case SS_O_SEP:
+      if (i + 1 >= objc - 1) {
+	Tcl_AppendResult(interp, procname, ": -sep needs a value",
+			 (char *) NULL);
+	return TCL_ERROR;
+      }
+      sep = Tcl_GetString(objv[++i]);
+      break;
+    case SS_O_KEEPEMPTY:
+      keep_empty = 1;
+      break;
+    }
+  }
+
+  memset(issep, 0, sizeof(issep));
+  if (!*sep) {
+    Tcl_AppendResult(interp, procname,
+		     ": -sep needs at least one character", (char *) NULL);
+    return TCL_ERROR;
+  }
+  for (p = sep; *p; p++) {
+    /* bytes of a multibyte UTF-8 character are all >= 0x80, so splitting
+       on ASCII bytes never cuts a character in two */
+    if ((unsigned char) *p >= 0x80) {
+      Tcl_AppendResult(interp, procname,
+		       ": -sep characters must be ASCII", (char *) NULL);
+      return TCL_ERROR;
+    }
+    issep[(unsigned char) *p] = 1;
+  }
+  crlf = issep['\n'] && !issep['\r'];
+
+  s = Tcl_GetStringFromObj(objv[objc - 1], &len);
+  end = s + len;
+
+  /* size the list for the most records the string can hold */
+  for (nsep = 0, p = s; p < end; p++) if (issep[(unsigned char) *p]) nsep++;
+  if (nsep >= INT_MAX) {
+    Tcl_AppendResult(interp, procname, ": too many records", (char *) NULL);
+    return TCL_ERROR;
+  }
+  dl = dfuCreateDynList(DF_STRING, (int) nsep + 1);
+  if (len == 0) return tclPutList(interp, dl);	/* as split: no records */
+
+  for (p = s;;) {
+    f = p;
+    while (p < end && !issep[(unsigned char) *p]) p++;
+    e = p;
+    if (crlf && e > f && e[-1] == '\r') e--;
+    if (keep_empty || e > f) splitStringAdd(dl, f, (size_t) (e - f));
+    if (p >= end) break;
+    p++;			/* past the separator */
+  }
+  return tclPutList(interp, dl);
 }
 
 
