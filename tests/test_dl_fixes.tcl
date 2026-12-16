@@ -101,6 +101,20 @@ check "dl_idiff with mismatched sublist counts is an error" \
                      [dl_llist [dl_ilist 0] [dl_ilist 1]]}] 1
 
 ###########################################################################
+# dl_cycle / dl_bcycle hung forever on an empty list or sublist
+###########################################################################
+
+check "dl_cycle on an empty list" [dl_length [dl_cycle [dl_ilist] 0]] 0
+check "dl_cycle on an empty list, negative shift" \
+    [dl_length [dl_cycle [dl_ilist] -3]] 0
+check "dl_bcycle on an empty list" [dl_length [dl_bcycle [dl_ilist] 1]] 0
+check "dl_bcycle with an empty sublist" \
+    [dl_tcllist [dl_bcycle [dl_llist [dl_ilist] [dl_ilist 1 2 3]] 1]] \
+    {{} {3 1 2}}
+check "dl_cycle wraps large shifts"    [dl_tcllist [dl_cycle [dl_ilist 1 2 3] 7]]  {3 1 2}
+check "dl_cycle wraps large negatives" [dl_tcllist [dl_cycle [dl_ilist 1 2 3] -7]] {2 3 1}
+
+###########################################################################
 
 if {$::failures} {
     puts "FAILED: $::failures"

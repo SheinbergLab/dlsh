@@ -9287,13 +9287,15 @@ DYN_LIST *dynListShift(DYN_LIST *dl, int shifter, int mode)
 
   newlist = dfuCreateDynList(DYN_LIST_DATATYPE(dl), DYN_LIST_N(dl));
   if (!newlist) return(NULL);
-  
+
+  /* nothing to shift; the wrap arithmetic below would divide by zero */
+  if (DYN_LIST_N(dl) == 0) return newlist;
+
   if (shifter < 0) {
     switch (mode) {
     case DL_SHIFT_CYCLE:
-      do {
-	shifter += DYN_LIST_N(dl);
-      } while (shifter < 0);
+      shifter %= DYN_LIST_N(dl);
+      if (shifter < 0) shifter += DYN_LIST_N(dl);
       break;
     case DL_SHIFT_LEFT:       mode = DL_SHIFT_RIGHT;          break;
     case DL_SHIFT_RIGHT:      mode = DL_SHIFT_LEFT;           break;
@@ -9304,9 +9306,7 @@ DYN_LIST *dynListShift(DYN_LIST *dl, int shifter, int mode)
   if (shifter >= DYN_LIST_N(dl)) {
     switch (mode) {
     case DL_SHIFT_CYCLE:
-      do {
-	shifter -= DYN_LIST_N(dl);
-      } while (shifter >= DYN_LIST_N(dl));
+      shifter %= DYN_LIST_N(dl);
       break;
     case DL_SHIFT_LEFT:
     case DL_SHIFT_RIGHT:
