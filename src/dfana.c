@@ -7691,13 +7691,18 @@ DYN_LIST *dynListIdiffLists(DYN_LIST *dl1, DYN_LIST *dl2, int autocorr)
     break;
   case DF_LIST:
     {
-      /* Fix this to allow single ref lists */
+      /* pair sublists; a single sublist on either side is used for all */
       DYN_LIST **vals1 = (DYN_LIST **) DYN_LIST_VALS(dl1);
       DYN_LIST **vals2 = (DYN_LIST **) DYN_LIST_VALS(dl2);
       DYN_LIST *curcorr;
-      corrs = dfuCreateDynList(DYN_LIST_DATATYPE(dl1), length);
-      for (i = 0; i < DYN_LIST_N(dl1); i++) {
-	curcorr = dynListIdiffLists(vals1[i], vals2[i], autocorr);
+      int n1 = DYN_LIST_N(dl1), n2 = DYN_LIST_N(dl2), n;
+      if (n1 == n2 || n2 == 1) n = n1;
+      else if (n1 == 1) n = n2;
+      else return NULL;
+      corrs = dfuCreateDynList(DYN_LIST_DATATYPE(dl1), n ? n : 1);
+      for (i = 0; i < n; i++) {
+	curcorr = dynListIdiffLists(vals1[n1 == 1 ? 0 : i],
+				    vals2[n2 == 1 ? 0 : i], autocorr);
 	if (!curcorr) {
 	  dfuFreeDynList(corrs);
 	  return NULL;

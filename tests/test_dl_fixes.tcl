@@ -84,6 +84,23 @@ check "  ...and does not create a file named after the channel" \
 file delete $tmp
 
 ###########################################################################
+# dl_idiff on lists of lists: a shorter second list was read past its end
+###########################################################################
+
+check "dl_idiff with one sublist in arg 2 uses it for every row" \
+    [dl_tcllist [dl_idiff [dl_llist [dl_ilist 1 2] [dl_ilist 3]] \
+                         [dl_llist [dl_ilist 0]]]] {{1 2} 3}
+check "dl_idiff with one sublist in arg 1 uses it for every row" \
+    [dl_tcllist [dl_idiff [dl_llist [dl_ilist 5]] \
+                         [dl_llist [dl_ilist 1] [dl_ilist 2]]]] {4 3}
+check "dl_idiff with equal sublist counts pairs them" \
+    [dl_tcllist [dl_idiff [dl_llist [dl_ilist 1 2] [dl_ilist 3]] \
+                         [dl_llist [dl_ilist 0] [dl_ilist 1]]]] {{1 2} 2}
+check "dl_idiff with mismatched sublist counts is an error" \
+    [catch {dl_idiff [dl_llist [dl_ilist 1] [dl_ilist 2] [dl_ilist 3]] \
+                     [dl_llist [dl_ilist 0] [dl_ilist 1]]}] 1
+
+###########################################################################
 
 if {$::failures} {
     puts "FAILED: $::failures"
