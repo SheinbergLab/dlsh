@@ -115,6 +115,22 @@ check "dl_cycle wraps large shifts"    [dl_tcllist [dl_cycle [dl_ilist 1 2 3] 7]
 check "dl_cycle wraps large negatives" [dl_tcllist [dl_cycle [dl_ilist 1 2 3] -7]] {2 3 1}
 
 ###########################################################################
+# dl_gte on strings was inverted (computed <=)
+###########################################################################
+
+set s [dl_slist a b c]
+check "dl_gte list, scalar"  [dl_tcllist [dl_gte $s b]] {0 1 1}
+check "dl_gte scalar, list"  [dl_tcllist [dl_gte b $s]] {1 1 0}
+check "dl_gte list, list"    [dl_tcllist [dl_gte $s [dl_slist b b b]]] {0 1 1}
+check "dl_lte unchanged"     [dl_tcllist [dl_lte $s b]] {1 1 0}
+check "dl_gteIndex"          [dl_tcllist [dl_gteIndex $s b]] {1 2}
+check "dl_gteIndex scalar first" [dl_tcllist [dl_gteIndex b $s]] {0 1}
+check "dl_gteIndex list, list" \
+    [dl_tcllist [dl_gteIndex $s [dl_slist b b b]]] {1 2}
+check "dl_betweenEq on strings" \
+    [dl_tcllist [dl_betweenEq [dl_slist a b c d] b c]] {0 1 1 0}
+
+###########################################################################
 
 if {$::failures} {
     puts "FAILED: $::failures"

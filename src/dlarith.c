@@ -1900,7 +1900,7 @@ DYN_LIST *dynListRelationListList(DYN_LIST *l1, DYN_LIST *l2, int op)
 	break;
       case DL_RELATION_GTE:
 	for (i = 0; i < length; i++) 
-	  newvals[i] = strcmp(vals1[i], vals2[i]) <= 0;
+	  newvals[i] = strcmp(vals1[i], vals2[i]) >= 0;
 	break;
       }
       break;
@@ -1932,7 +1932,7 @@ DYN_LIST *dynListRelationListList(DYN_LIST *l1, DYN_LIST *l2, int op)
 	break;
       case DL_RELATION_GTE:
 	for (i = 0; i < length; i++) 
-	  newvals[i] = strcmp(vals1[0], vals2[i]) <= 0;
+	  newvals[i] = strcmp(vals1[0], vals2[i]) >= 0;
 	break;
       }
       break;
@@ -1964,7 +1964,7 @@ DYN_LIST *dynListRelationListList(DYN_LIST *l1, DYN_LIST *l2, int op)
 	break;
       case DL_RELATION_GTE:
 	for (i = 0; i < length; i++) 
-	  newvals[i] = strcmp(vals1[i], vals2[0]) <= 0;
+	  newvals[i] = strcmp(vals1[i], vals2[0]) >= 0;
 	break;
       }
       break;
@@ -3250,7 +3250,7 @@ DYN_LIST *dynListRelationListListIndices(DYN_LIST *l1, DYN_LIST *l2, int op)
 	break;
       case DL_RELATION_GTE:
 	for (i = 0; i < length; i++) 
-	  newvals[i] = strcmp(vals1[i], vals2[i]) <= 0;
+	  newvals[i] = strcmp(vals1[i], vals2[i]) >= 0;
 	break;
       }
       break;
@@ -3282,7 +3282,7 @@ DYN_LIST *dynListRelationListListIndices(DYN_LIST *l1, DYN_LIST *l2, int op)
 	break;
       case DL_RELATION_GTE:
 	for (i = 0; i < length; i++) 
-	  newvals[i] = strcmp(vals1[0], vals2[i]) <= 0;
+	  newvals[i] = strcmp(vals1[0], vals2[i]) >= 0;
 	break;
       }
       break;
@@ -3314,7 +3314,7 @@ DYN_LIST *dynListRelationListListIndices(DYN_LIST *l1, DYN_LIST *l2, int op)
 	break;
       case DL_RELATION_GTE:
 	for (i = 0; i < length; i++) 
-	  newvals[i] = strcmp(vals1[i], vals2[0]) <= 0;
+	  newvals[i] = strcmp(vals1[i], vals2[0]) >= 0;
 	break;
       }
       break;
