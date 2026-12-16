@@ -199,6 +199,21 @@ check "dl_scanFloat on non-numbers is still an error" \
     [catch {dl_scanFloat [dl_slist abc]}] 1
 
 ###########################################################################
+# dl_rename $x $x deleted the list
+###########################################################################
+
+set x [dl_ilist 1 2 3]
+check "dl_rename onto itself succeeds" [catch {dl_rename $x $x}] 0
+check "  ...list still exists" [dl_exists $x] 1
+check "  ...data intact" [dl_tcllist $x] {1 2 3}
+dl_set named [dl_ilist 4 5]
+dl_rename named named
+check "named list renamed onto itself survives" [dl_tcllist named] {4 5}
+dl_delete named
+check "dl_rename of a missing list onto itself is an error" \
+    [catch {dl_rename no_such_list no_such_list}] 1
+
+###########################################################################
 
 if {$::failures} {
     puts "FAILED: $::failures"

@@ -4433,6 +4433,13 @@ static int tclRenameDynList (ClientData data, Tcl_Interp *interp,
     return TCL_ERROR;
   }
 
+  /* renaming onto itself: dl_set would be a no-op, then dl_delete
+     would remove the only copy */
+  if (!strcmp(argv[1], argv[2])) {
+    DYN_LIST *dl;
+    return tclFindDynList(interp, argv[1], &dl);
+  }
+
   if (Tcl_VarEval(interp, "dl_set ", argv[2], " ", argv[1], (char *) NULL) !=
       TCL_OK) 
     return TCL_ERROR;
