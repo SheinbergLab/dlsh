@@ -214,6 +214,17 @@ check "dl_rename of a missing list onto itself is an error" \
     [catch {dl_rename no_such_list no_such_list}] 1
 
 ###########################################################################
+# dl_multRows / dl_divRows passed their args as one word to dl_mult/dl_div
+# and always failed with a usage error
+###########################################################################
+
+check "dl_multRows" [dl_tcllist [dl_multRows [dl_ilist 1 2] [dl_ilist 3 4]]] {3 8}
+check "dl_divRows"  [dl_tcllist [dl_divRows [dl_flist 4 6] 2]] {2.0 3.0}
+check "dl_multRows on rows" \
+    [dl_tcllist [dl_multRows [dl_llist [dl_ilist 1 2] [dl_ilist 3 4]] [dl_ilist 10 100]]] \
+    {{10 20} {300 400}}
+
+###########################################################################
 
 if {$::failures} {
     puts "FAILED: $::failures"

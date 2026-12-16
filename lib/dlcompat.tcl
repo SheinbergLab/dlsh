@@ -13,11 +13,11 @@ package provide dlsh 1.2
 # are just one form of dl_mult / dl_div
 
 proc dl_multRows { args } {
-    dl_yield [dl_mult $args]
+    dl_yield [dl_mult {*}$args]
 }
 
 proc dl_divRows { args } {
-    dl_yield [dl_div $args]
+    dl_yield [dl_div {*}$args]
 }
 
 
