@@ -253,6 +253,18 @@ check "dl_zeroCrossings, empty sublist" \
     [dl_tcllist [dl_zeroCrossings [dl_llist [dl_flist] [dl_flist -1 1]]]] {{} {0 1}}
 
 ###########################################################################
+# with dl_setMatherr 1, dl_atan rejected input outside [-1,1]
+###########################################################################
+
+dl_setMatherr 1
+check "dl_atan outside \[-1,1\] with matherr on" \
+    [rnd [dl_atan [dl_flist 2 -5]]] [list [format %.4f [expr {atan(2)}]] [format %.4f [expr {atan(-5)}]]]
+check "dl_atan on ints outside \[-1,1\]" \
+    [rnd [dl_atan [dl_ilist 3]]] [format %.4f [expr {atan(3)}]]
+check "dl_asin outside \[-1,1\] still errors" [catch {dl_asin [dl_flist 2]}] 1
+dl_setMatherr 0
+
+###########################################################################
 
 if {$::failures} {
     puts "FAILED: $::failures"

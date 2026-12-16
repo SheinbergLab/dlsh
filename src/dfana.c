@@ -3738,7 +3738,6 @@ DYN_LIST *dynListMathOneArg(DYN_LIST *dl, int func_id)
 	  break;
 	case DL_ACOS:
 	case DL_ASIN:
-	case DL_ATAN:
 	  for (i = 0;  i < DYN_LIST_N(dl); i++) 
 	    if (vals[i] < -1.0 || vals[i] > 1.0) return NULL;
 	  break;
@@ -3798,7 +3797,6 @@ DYN_LIST *dynListMathOneArg(DYN_LIST *dl, int func_id)
 	  break;
 	case DL_ACOS:
 	case DL_ASIN:
-	case DL_ATAN:
 	  for (i = 0;  i < DYN_LIST_N(dl); i++) 
 	    if (vals[i] < -1.0 || vals[i] > 1.0) return NULL;
 	  break;
@@ -3859,7 +3857,6 @@ DYN_LIST *dynListMathOneArg(DYN_LIST *dl, int func_id)
 	  break;
 	case DL_ACOS:
 	case DL_ASIN:
-	case DL_ATAN:
 	  for (i = 0;  i < DYN_LIST_N(dl); i++) 
 	    if (vals[i] < -1.0 || vals[i] > 1.0) return NULL;
 	  break;
@@ -3914,7 +3911,6 @@ DYN_LIST *dynListMathOneArg(DYN_LIST *dl, int func_id)
 	  break;
 	case DL_ACOS:
 	case DL_ASIN:
-	case DL_ATAN:
 	  for (i = 0; i < n; i++) if (get(v, i) < -1.0 || get(v, i) > 1.0) return NULL;
 	  break;
 	}
@@ -3958,7 +3954,6 @@ DYN_LIST *dynListMathOneArg(DYN_LIST *dl, int func_id)
 	  break;
 	case DL_ACOS:
 	case DL_ASIN:
-	case DL_ATAN:
 	  for (i = 0;  i < DYN_LIST_N(dl); i++) 
 	    if (vals[i] < -1.0 || vals[i] > 1.0) return NULL;
 	  break;
