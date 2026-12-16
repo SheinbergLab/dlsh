@@ -2434,8 +2434,8 @@ static int tclDynGroupToString(ClientData data, Tcl_Interp * interp, int objc,
   if ((Tcl_Size) data == DG_TOFROM_BASE64) encode64 = 1;
 
   if ((Tcl_Size) data == DG_TOFROM_JSON) {
-    if (objc < 2) {
-      Tcl_WrongNumArgs(interp, 1, objv, "dyngroup [row]");
+    if (objc < 2 || objc > 3) {
+      Tcl_WrongNumArgs(interp, 1, objv, "dyngroup ?row?");
       return TCL_ERROR;
     }
     if (objc > 2) {
@@ -2444,7 +2444,10 @@ static int tclDynGroupToString(ClientData data, Tcl_Interp * interp, int objc,
     }
   }
   else if ((Tcl_Size) data == DG_TOFROM_JSON_HYBRID) {
-
+    if (objc != 2) {
+      Tcl_WrongNumArgs(interp, 1, objv, "dyngroup");
+      return TCL_ERROR;
+    }
   }
   else if (objc != 3) {
     Tcl_WrongNumArgs(interp, 1, objv, "dyngroup varname");
