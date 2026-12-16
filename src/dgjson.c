@@ -104,7 +104,7 @@ json_t *dl_to_json(DYN_LIST *dl)
 
 json_t *dl_element_to_json(DYN_LIST *dl, int element_id)
 {
-  if (element_id >= DYN_LIST_N(dl)) return NULL;
+  if (element_id < 0 || element_id >= DYN_LIST_N(dl)) return NULL;
 
   if (DYN_LIST_DATATYPE(dl) == DF_LIST) {
     json_t *subarray = NULL;

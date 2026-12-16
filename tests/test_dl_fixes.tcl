@@ -149,6 +149,26 @@ check "dl_orIndex of 4" \
                             [dl_ilist 0 0 1 0 0] [dl_ilist 0 0 0 0 1]]] {0 2 4}
 
 ###########################################################################
+# dl_toJSON / dl_json with an element index: float and double elements
+# came back as 0.0, and negative indexes other than -1 were not checked
+###########################################################################
+
+check "dl_toJSON float element"  [dl_toJSON [dl_flist 1.5 2.25] 1] 2.25
+check "dl_json double element"   [dl_json [dl_double [dl_flist 3.5]] 0] 3.5
+check "dl_toJSON int element"    [dl_toJSON [dl_ilist 4 5] 1] 5
+check "dl_toJSON int64 element keeps 64 bits" \
+    [dl_toJSON [dl_int64 [dl_slist 5000000000]] 0] 5000000000
+check "dl_toJSON string element" [dl_toJSON [dl_slist x yz] 1] yz
+check "dl_toJSON -1 is the whole list" [dl_toJSON [dl_ilist 1 2] -1] {[1, 2]}
+check "dl_toJSON -2 is out of range" \
+    [list [catch {dl_toJSON [dl_ilist 1 2] -2} e] $e] \
+    {1 {dl_toJSON: element -2 out of range (list has 2)}}
+check "dl_toJSON past the end is out of range" \
+    [catch {dl_toJSON [dl_ilist 1 2] 2}] 1
+check "dl_toJSON with too many args is a usage error" \
+    [catch {dl_toJSON [dl_ilist 1 2] 0 0}] 1
+
+###########################################################################
 
 if {$::failures} {
     puts "FAILED: $::failures"

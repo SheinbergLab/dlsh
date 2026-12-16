@@ -2547,8 +2547,8 @@ static int tclDynListToString(ClientData data, Tcl_Interp * interp, int objc,
   if ((Tcl_Size) data == DL_TOFROM_BASE64) encode64 = 1;
 
   if ((Tcl_Size) data == DL_TOFROM_JSON) {
-    if (objc < 2) {
-      Tcl_WrongNumArgs(interp, 1, objv, "dynlist [element]");
+    if (objc < 2 || objc > 3) {
+      Tcl_WrongNumArgs(interp, 1, objv, "dynlist ?element?");
       return TCL_ERROR;
     }
     if (objc > 2) {
@@ -2568,6 +2568,14 @@ static int tclDynListToString(ClientData data, Tcl_Interp * interp, int objc,
 
   /* create a json string representation */
   if ((Tcl_Size) data == DL_TOFROM_JSON) {
+    /* -1 (or no element) means the whole list */
+    if (element < -1 || element >= DYN_LIST_N(dl)) {
+      Tcl_SetObjResult(interp,
+		       Tcl_ObjPrintf("%s: element %d out of range (list has %d)",
+				     Tcl_GetString(objv[0]), element,
+				     DYN_LIST_N(dl)));
+      return TCL_ERROR;
+    }
     if (element == -1)
       json = dl_to_json(dl);
     else
@@ -2594,11 +2602,11 @@ static int tclDynListToString(ClientData data, Tcl_Interp * interp, int objc,
       json_decref(json);
     }
     else if (json_is_integer(json)) {
-      Tcl_SetObjResult(interp, Tcl_NewIntObj(json_integer_value(json)));
+      Tcl_SetObjResult(interp, Tcl_NewWideIntObj(json_integer_value(json)));
       json_decref(json);
     }	
     else if (json_is_real(json)) {
-      Tcl_SetObjResult(interp, Tcl_NewDoubleObj(json_integer_value(json)));
+      Tcl_SetObjResult(interp, Tcl_NewDoubleObj(json_real_value(json)));
       json_decref(json);
     }
     else {
