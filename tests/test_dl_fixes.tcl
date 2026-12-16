@@ -225,6 +225,20 @@ check "dl_multRows on rows" \
     {{10 20} {300 400}}
 
 ###########################################################################
+# dl_gaussian2D used the width's offset for rows and the height's for
+# columns: wrong for any non-square grid
+###########################################################################
+
+# width 3, height 2: x = -1 0 1, y = -0.5 0.5; value = exp(-(x^2+y^2)/sd^2)
+set want {}
+foreach y {-0.5 0.5} {
+    foreach x {-1 0 1} { lappend want [format %.4f [expr {exp(-($x*$x+$y*$y))}]] }
+}
+check "dl_gaussian2D 3 2 1" [rnd [dl_gaussian2D 3 2 1]] $want
+check "dl_gaussian2D 3 1 1" [rnd [dl_gaussian2D 3 1 1]] {0.3679 1.0000 0.3679}
+check "dl_gaussian2D 1 3 1" [rnd [dl_gaussian2D 1 3 1]] {0.3679 1.0000 0.3679}
+
+###########################################################################
 
 if {$::failures} {
     puts "FAILED: $::failures"

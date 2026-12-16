@@ -6707,8 +6707,9 @@ DYN_LIST *dynListGaussian2D(int w, int h, float sd)
   if (h%2) y0 = -h/2;
   else y0  = -h/2+0.5;
 
-  for (i = 0, x = x0; i < h; i++, x+=1.) {
-    for (j = 0, y = y0; j < w; j++, y+=1.) {
+  /* row-major: h rows (y) of w columns (x) */
+  for (i = 0, y = y0; i < h; i++, y+=1.) {
+    for (j = 0, x = x0; j < w; j++, x+=1.) {
       d = x*x+y*y;
       vals[i*w+j] = exp(-(d/sd_2));
     }
