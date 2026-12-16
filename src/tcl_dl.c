@@ -6286,7 +6286,7 @@ static int tclDumpDynList (ClientData data, Tcl_Interp *interp,
     if (output_format == DL_TO_TCL_LIST) params = " dynlist";
     else if (output_format == DL_DUMPBYTES) params = " dynlist filename";
     else if (output_format == DL_DUMPBYTES_AS) 
-      params = " ushort dynlist filename";
+      params = " ushort dynlist channel|filename";
     else params = " dynlist [fileID]";
     Tcl_AppendResult(interp, "usage: ", argv[0], params, (char *) NULL);
     return TCL_ERROR;
@@ -6416,19 +6416,18 @@ static int tclDumpDynList (ClientData data, Tcl_Interp *interp,
   /*********************************************************************/
 
   else if (output_format == DL_DUMPBYTES_AS) {
-    int outtype;
-    int i;
-    FILE *outfp;
+    int i, n, mode;
+    unsigned short *buf;
+    FILE *outfp = NULL;
+
     if (argc != 4) {
     bytes_as_usage:
-      Tcl_AppendResult(interp, "usage: ", argv[0], " ushort dynlist filename", 
-		       (char *) NULL);
+      Tcl_AppendResult(interp, "usage: ", argv[0],
+		       " ushort dynlist channel|filename", (char *) NULL);
       return TCL_ERROR;
     }
-    if (!strcmp(argv[1], "ushort") || !strcmp(argv[1], "USHORT")) {
-      outtype = DL_DUMP_USHORT;
-    }
-    else goto bytes_as_usage;
+    if (strcmp(argv[1], "ushort") && strcmp(argv[1], "USHORT"))
+      goto bytes_as_usage;
 
     if (tclFindDynList(interp, argv[2], &dl) != TCL_OK) return TCL_ERROR;
 
@@ -6437,86 +6436,59 @@ static int tclDumpDynList (ClientData data, Tcl_Interp *interp,
     case DF_FLOAT:
     case DF_SHORT:
     case DF_CHAR:
+    case DF_INT64:
+    case DF_DOUBLE:
+      break;
+    default:
+      Tcl_AppendResult(interp, argv[0], ": binary dump only supported for"
+		       " numeric lists", (char *) NULL);
+      return TCL_ERROR;
+    }
+
+    /* convert first, so a failure leaves no half-written output */
+    buf = (unsigned short *)
+      Tcl_Alloc(sizeof(unsigned short) * (DYN_LIST_N(dl) ? DYN_LIST_N(dl) : 1));
+    for (i = 0; i < DYN_LIST_N(dl); i++) {
+      switch (DYN_LIST_DATATYPE(dl)) {
+      case DF_LONG:
+	buf[i] = (unsigned short) ((int *) DYN_LIST_VALS(dl))[i]; break;
+      case DF_FLOAT:
+	buf[i] = (unsigned short) ((float *) DYN_LIST_VALS(dl))[i]; break;
+      case DF_SHORT:
+	buf[i] = (unsigned short) ((short *) DYN_LIST_VALS(dl))[i]; break;
+      case DF_CHAR:
+	buf[i] = ((unsigned char *) DYN_LIST_VALS(dl))[i]; break;
+      case DF_INT64:
+	buf[i] = (unsigned short) ((int64_t *) DYN_LIST_VALS(dl))[i]; break;
+      case DF_DOUBLE:
+	buf[i] = (unsigned short) ((double *) DYN_LIST_VALS(dl))[i]; break;
+      }
+    }
+
+    /* like dl_write: an open channel name writes there, else a filename */
+    if ((outChannel = Tcl_GetChannel(interp, argv[3], &mode))) {
+      Tcl_SetChannelOption(interp, outChannel, "-translation", "binary");
+      n = Tcl_Write(outChannel, (char *) buf,
+		    sizeof(unsigned short) * DYN_LIST_N(dl));
+      if (n >= 0) n /= sizeof(unsigned short);
+    }
+    else {
+      Tcl_ResetResult(interp);
       outfp = fopen(argv[3], "wb");
       if (!outfp) {
-	Tcl_AppendResult(interp, argv[0], ": unable to open file ", argv[3], 
-			 " for output", NULL);
+	Tcl_Free((char *) buf);
+	Tcl_AppendResult(interp, argv[0], ": unable to open file ", argv[3],
+			 " for output", (char *) NULL);
 	return TCL_ERROR;
       }
-      break;
-    default:
-      Tcl_AppendResult(interp, argv[0], ": binary dump only supported for"
-		       " ints, shorts, floats, and chars");
+      n = fwrite(buf, sizeof(unsigned short), DYN_LIST_N(dl), outfp);
+      fclose(outfp);
+    }
+    Tcl_Free((char *) buf);
+    if (n != DYN_LIST_N(dl)) {
+      Tcl_AppendResult(interp, argv[0], ": error dumping dynlist", (char *) NULL);
       return TCL_ERROR;
     }
-    switch (DYN_LIST_DATATYPE(dl)) {
-    case DF_LONG: 
-      {
-	int *vals = (int *) DYN_LIST_VALS(dl);
-	switch (outtype) {
-	case DL_DUMP_USHORT: 
-	  {
-	    unsigned short s;
-	    for (i = 0; i < DYN_LIST_N(dl); i++) {
-	      s = vals[i];
-	      fwrite(&s, sizeof(short), 1, outfp);
-	    }
-	  }
-	}
-      }
-      break;
-    case DF_FLOAT:
-      {
-	float *vals = (float *) DYN_LIST_VALS(dl);
-	switch (outtype) {
-	case DL_DUMP_USHORT: 
-	  {
-	    unsigned short s;
-	    for (i = 0; i < DYN_LIST_N(dl); i++) {
-	      s = vals[i];
-	      fwrite(&s, sizeof(short), 1, outfp);
-	    }
-	  }
-	}
-      }
-    break;
-    case DF_SHORT:
-      {
-	short *vals = (short *) DYN_LIST_VALS(dl);
-	switch (outtype) {
-	case DL_DUMP_USHORT: 
-	  {
-	    unsigned short s;
-	    for (i = 0; i < DYN_LIST_N(dl); i++) {
-	      s = vals[i];
-	      fwrite(&s, sizeof(short), 1, outfp);
-	    }
-	  }
-	}
-      }
-    break;
-    case DF_CHAR:
-      {
-	unsigned char *vals = (unsigned char *) DYN_LIST_VALS(dl);
-	switch (outtype) {
-	case DL_DUMP_USHORT: 
-	  {
-	    unsigned short s;
-	    for (i = 0; i < DYN_LIST_N(dl); i++) {
-	      s = vals[i];
-	      fwrite(&s, sizeof(short), 1, outfp);
-	    }
-	  }
-	}
-      }
-    break;
-    default:
-      Tcl_AppendResult(interp, argv[0], ": binary dump only supported for"
-		       " ints, shorts, floats, and chars", NULL);
-      return TCL_ERROR;
-    }
-    
-    fclose(outfp);
     return TCL_OK;
   }
 

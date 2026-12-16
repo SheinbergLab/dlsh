@@ -53,6 +53,37 @@ check "dg_toJSON with too many args is a usage error" \
 dg_delete $g
 
 ###########################################################################
+# dl_writeAs: SIGBUS on int64/double/string lists (unterminated
+# Tcl_AppendResult), and an open channel name was taken as a filename
+###########################################################################
+
+proc read_ushorts {path} {
+    set f [open $path rb]; binary scan [read $f] su* v; close $f
+    return $v
+}
+close [file tempfile tmp]
+foreach {label l want} [list \
+    int    [dl_ilist 1 70000]           {1 4464} \
+    int64  [dl_int64 [dl_ilist 3 4]]    {3 4} \
+    double [dl_double [dl_flist 5.7 6]] {5 6} \
+    char   [dl_char [dl_ilist 200]]     {200}] {
+    check "dl_writeAs ushort on $label" \
+        [list [catch {dl_writeAs ushort $l $tmp} e] [read_ushorts $tmp]] \
+        [list 0 $want]
+}
+check "dl_writeAs on a string list is an error, not a crash" \
+    [list [catch {dl_writeAs ushort [dl_slist a b] $tmp} e] $e] \
+    {1 {dl_writeAs: binary dump only supported for numeric lists}}
+set f [open $tmp wb]
+set chan $f
+dl_writeAs ushort [dl_ilist 9 10] $f
+close $f
+check "dl_writeAs writes to an open channel" [read_ushorts $tmp] {9 10}
+check "  ...and does not create a file named after the channel" \
+    [file exists $chan] 0
+file delete $tmp
+
+###########################################################################
 
 if {$::failures} {
     puts "FAILED: $::failures"
