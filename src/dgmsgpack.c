@@ -60,7 +60,7 @@ int dl_to_msgpack(DYN_LIST *dl, msgpack_packer *pk)
         {
             unsigned char *vals = (unsigned char *) DYN_LIST_VALS(dl);
             for (i = 0; i < DYN_LIST_N(dl); i++) {
-                if (msgpack_pack_int8(pk, vals[i]) != 0) return -1;
+                if (msgpack_pack_uint8(pk, vals[i]) != 0) return -1;
             }
         }
         break;      
@@ -236,7 +236,7 @@ int dg_to_hybrid_msgpack_buffer(DYN_GROUP *dg, char **buffer, size_t *buffer_siz
             case DF_CHAR:
                 {
                     unsigned char *vals = (unsigned char *) DYN_LIST_VALS(dl);
-                    if (msgpack_pack_int8(&pk, vals[i]) != 0) goto error;
+                    if (msgpack_pack_uint8(&pk, vals[i]) != 0) goto error;
                 }
                 break;
             case DF_FLOAT:

@@ -169,6 +169,23 @@ check "dl_toJSON with too many args is a usage error" \
     [catch {dl_toJSON [dl_ilist 1 2] 0 0}] 1
 
 ###########################################################################
+# msgpack writers packed char columns as signed int8 (200 -> -56)
+###########################################################################
+
+set g [dg_create]
+dg_addExistingList $g [dl_char [dl_ilist 200 5]] c
+dg_toMsgpackData $g mp
+binary scan $mp cu* bytes
+# {"c": [200, 5]}: 0xcc 200 is uint8, 5 a positive fixint
+check "dg_toMsgpackData packs chars unsigned" $bytes {129 161 99 146 204 200 5}
+dg_toHybridMsgpackData $g hmp
+binary scan $hmp cu* hbytes
+check "dg_toHybridMsgpackData packs chars unsigned" \
+    [expr {[string first "204 200" $hbytes] >= 0 &&
+           [string first "208 200" $hbytes] < 0}] 1
+dg_delete $g
+
+###########################################################################
 
 if {$::failures} {
     puts "FAILED: $::failures"
