@@ -7881,6 +7881,18 @@ DYN_LIST *dynListZeroCrossingList(DYN_LIST *dl)
   int i, length;
   DYN_LIST *zxings;
 
+  /* One result per element: element 0 is always 0, element k marks a
+     crossing between k-1 and k.  An empty list gives an empty result. */
+  if (DYN_LIST_DATATYPE(dl) != DF_LIST && DYN_LIST_N(dl) == 0) {
+    switch (DYN_LIST_DATATYPE(dl)) {
+    case DF_LONG: case DF_SHORT: case DF_FLOAT:
+    case DF_INT64: case DF_DOUBLE:
+      return dfuCreateDynList(DF_LONG, 1);
+    default:
+      return NULL;
+    }
+  }
+
   switch (DYN_LIST_DATATYPE(dl)) {
   case DF_LONG:
     {
@@ -7896,7 +7908,7 @@ DYN_LIST *dynListZeroCrossingList(DYN_LIST *dl)
        * without checking bounds (this is in case vals[i] == 0)
        */
 
-      if (length > 1) {
+      if (length >= 1) {
 	if (vals[0] < 0 && vals[1] > 0) 
 	  dfuAddDynListLong(zxings, 1);
 	else if (vals[0] > 0 && vals[1] < 0) 
@@ -7930,7 +7942,7 @@ DYN_LIST *dynListZeroCrossingList(DYN_LIST *dl)
 
       dfuAddDynListLong(zxings, 0);
 
-      if (length > 1) {
+      if (length >= 1) {
 	if (vals[0] < 0 && vals[1] > 0) 
 	  dfuAddDynListLong(zxings, 1);
 	else if (vals[0] > 0 && vals[1] < 0) 
@@ -7964,7 +7976,7 @@ DYN_LIST *dynListZeroCrossingList(DYN_LIST *dl)
 
       dfuAddDynListLong(zxings, 0);
 
-      if (length > 1) {
+      if (length >= 1) {
 	if (vals[0] < 0 && vals[1] > 0) 
 	  dfuAddDynListLong(zxings, 1);
 	else if (vals[0] > 0 && vals[1] < 0) 
@@ -7998,7 +8010,7 @@ DYN_LIST *dynListZeroCrossingList(DYN_LIST *dl)
       length = DYN_LIST_N(dl)-1;
       zxings = dfuCreateDynList(DF_LONG, length);
       dfuAddDynListLong(zxings, 0);
-      if (length > 1) {
+      if (length >= 1) {
 	if (get(v,0) < 0 && get(v,1) > 0) dfuAddDynListLong(zxings, 1);
 	else if (get(v,0) > 0 && get(v,1) < 0) dfuAddDynListLong(zxings, -1);
 	else dfuAddDynListLong(zxings, 0);

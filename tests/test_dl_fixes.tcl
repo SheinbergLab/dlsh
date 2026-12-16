@@ -239,6 +239,20 @@ check "dl_gaussian2D 3 1 1" [rnd [dl_gaussian2D 3 1 1]] {0.3679 1.0000 0.3679}
 check "dl_gaussian2D 1 3 1" [rnd [dl_gaussian2D 1 3 1]] {0.3679 1.0000 0.3679}
 
 ###########################################################################
+# dl_zeroCrossings: a 2-element list missed its crossing (and returned one
+# element); an empty list printed "out of memory" and failed
+###########################################################################
+
+check "dl_zeroCrossings, 2 elements up"   [dl_tcllist [dl_zeroCrossings [dl_ilist -1 1]]] {0 1}
+check "dl_zeroCrossings, 2 elements down" [dl_tcllist [dl_zeroCrossings [dl_flist 2 -1]]] {0 -1}
+check "dl_zeroCrossings, 2 doubles"       [dl_tcllist [dl_zeroCrossings [dl_double [dl_flist -2 1]]]] {0 1}
+check "dl_zeroCrossings, 3 elements"      [dl_tcllist [dl_zeroCrossings [dl_flist 1 -1 2]]] {0 -1 1}
+check "dl_zeroCrossings, 1 element"       [dl_tcllist [dl_zeroCrossings [dl_ilist 3]]] {0}
+check "dl_zeroCrossings, empty list"      [dl_length [dl_zeroCrossings [dl_ilist]]] 0
+check "dl_zeroCrossings, empty sublist" \
+    [dl_tcllist [dl_zeroCrossings [dl_llist [dl_flist] [dl_flist -1 1]]]] {{} {0 1}}
+
+###########################################################################
 
 if {$::failures} {
     puts "FAILED: $::failures"
