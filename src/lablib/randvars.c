@@ -32,6 +32,28 @@ double drand48();
 static int my_rseed = 0; 
 
 /*
+ * State of the ran1/gasdev generator behind zrand().  It is kept apart
+ * from my_rseed, which ran1 would otherwise overwrite on every draw (so
+ * ranget() stopped returning the seed), and it is reset by seed_zrand()
+ * from raninit()/ranset(), so seeding replays zrand() as it does frand().
+ */
+static int zrand_state = 0;
+static int ran1_iy = 0;
+static int ran1_iv[32];		/* NTAB */
+static int gasdev_iset = 0;
+static float gasdev_gset;
+
+static void seed_zrand(int seed)
+{
+  /* ran1 (Numerical Recipes) initializes from a negative idum and maps
+     every non-negative one to 1, so fold the seed into -1..-(2^31-2) */
+  unsigned int u = (unsigned int) seed;
+  zrand_state = -(int) (u % 2147483646u + 1);
+  ran1_iy = 0;
+  gasdev_iset = 0;
+}
+
+/*
  * Random Number Stuff.....
  */
 
@@ -51,6 +73,7 @@ int raninit()
     my_rseed = (int) timeval;
   }
   srand(my_rseed);
+  seed_zrand(my_rseed);
   return((int) my_rseed);
 #elif defined(LINUX) || defined(MACOS) || defined(FREEBSD)
   FILE *fp;
@@ -63,6 +86,7 @@ int raninit()
   }
   srand48(my_rseed);
   srand(my_rseed);
+  seed_zrand(my_rseed);
   return(my_rseed);
 #else
   struct timeval time;
@@ -73,6 +97,7 @@ int raninit()
   my_rseed = (int) ((time.tv_sec*time.tv_sec) + time.tv_usec);
 #endif
   srand48(my_rseed);
+  seed_zrand(my_rseed);
   return(my_rseed);
 #endif
 }
@@ -130,7 +155,8 @@ int ranset(int seed)
     srand48(my_rseed);
 #endif
     srand(my_rseed);
-    
+    seed_zrand(my_rseed);
+
     return my_rseed;
 }
 
@@ -188,7 +214,7 @@ frand()
 float 
 zrand()
 {
-  return(gasdev(&my_rseed));
+  return(gasdev(&zrand_state));
 }
 
 /***********************************************************/
@@ -347,11 +373,10 @@ static float ran1(int *idum)
 {
 	int j;
 	int k;
-	static int iy=0;
-	static int iv[NTAB];
+	int *iv = ran1_iv;	/* file-scope so seed_zrand() can reset it */
 	float temp;
 
-	if (*idum <= 0 || !iy) {
+	if (*idum <= 0 || !ran1_iy) {
 		if (-(*idum) < 1) *idum=1;
 		else *idum = -(*idum);
 		for (j=NTAB+7;j>=0;j--) {
@@ -360,15 +385,15 @@ static float ran1(int *idum)
 			if (*idum < 0) *idum += IM;
 			if (j < NTAB) iv[j] = *idum;
 		}
-		iy=iv[0];
+		ran1_iy=iv[0];
 	}
 	k=(*idum)/IQ;
 	*idum=IA*(*idum-k*IQ)-IR*k;
 	if (*idum < 0) *idum += IM;
-	j=iy/NDIV;
-	iy=iv[j];
+	j=ran1_iy/NDIV;
+	ran1_iy=iv[j];
 	iv[j] = *idum;
-	if ((temp=AM*iy) > RNMX) return RNMX;
+	if ((temp=AM*ran1_iy) > RNMX) return RNMX;
 	else return temp;
 }
 #undef IA
@@ -405,24 +430,21 @@ static float ran4(int *idum)
 
 static float gasdev(int *idum)
 {
-  float ran1(int *idum);
-  static int iset=0;
-  static float gset;
   float fac,rsq,v1,v2;
-  
-  if  (iset == 0) {
+
+  if  (gasdev_iset == 0) {
     do {
       v1=2.0*ran1(idum)-1.0;
       v2=2.0*ran1(idum)-1.0;
       rsq=v1*v1+v2*v2;
     } while (rsq >= 1.0 || rsq == 0.0);
     fac=sqrt(-2.0*log(rsq)/rsq);
-    gset=v1*fac;
-    iset=1;
+    gasdev_gset=v1*fac;
+    gasdev_iset=1;
     return v2*fac;
   } else {
-    iset=0;
-    return gset;
+    gasdev_iset=0;
+    return gasdev_gset;
   }
 }
 

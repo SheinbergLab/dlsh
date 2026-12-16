@@ -265,6 +265,33 @@ check "dl_asin outside \[-1,1\] still errors" [catch {dl_asin [dl_flist 2]}] 1
 dl_setMatherr 0
 
 ###########################################################################
+# dl_srand did not reseed the ran1/gasdev generator behind dl_zrand, and
+# ran1 overwrote the stored seed on every draw
+###########################################################################
+
+dl_srand 5
+set z1 [dl_tcllist [dl_zrand 5]]
+set u1 [dl_tcllist [dl_urand 3]]
+dl_srand 5
+set z2 [dl_tcllist [dl_zrand 5]]
+set u2 [dl_tcllist [dl_urand 3]]
+check "dl_srand replays dl_zrand" $z2 $z1
+check "dl_srand replays dl_urand" $u2 $u1
+dl_srand 5
+dl_zrand 1      ;# leaves gasdev's second deviate cached
+dl_srand 5
+check "reseeding discards a cached gaussian deviate" [dl_tcllist [dl_zrand 5]] $z1
+dl_srand 7
+check "a different seed gives a different dl_zrand" \
+    [expr {[dl_tcllist [dl_zrand 5]] ne $z1}] 1
+dl_srand 7
+dl_zrand 10
+check "dl_srand with no args still returns the seed after draws" [dl_srand] 7
+set z [dl_zrand 20000]
+check "dl_zrand mean near 0" [expr {abs([dl_mean $z]) < 0.05}] 1
+check "dl_zrand sd near 1"   [expr {abs([dl_std $z] - 1) < 0.05}] 1
+
+###########################################################################
 
 if {$::failures} {
     puts "FAILED: $::failures"
