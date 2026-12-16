@@ -186,6 +186,19 @@ check "dg_toHybridMsgpackData packs chars unsigned" \
 dg_delete $g
 
 ###########################################################################
+# dl_scanFloat took a blank string as success (sscanf EOF) and stored an
+# uninitialized or stale value
+###########################################################################
+
+check "dl_scanFloat on a blank string is an error" \
+    [catch {dl_scanFloat [dl_slist 1.5 "  " 2]}] 1
+check "dl_scanFloat on an empty string is an error" \
+    [catch {dl_scanFloat [dl_replace [dl_slist 1.5 x] [dl_ilist 0 1] [dl_slist ""]]}] 1
+check "dl_scanFloat on numbers" [dl_tcllist [dl_scanFloat [dl_slist 1.5 2]]] {1.5 2.0}
+check "dl_scanFloat on non-numbers is still an error" \
+    [catch {dl_scanFloat [dl_slist abc]}] 1
+
+###########################################################################
 
 if {$::failures} {
     puts "FAILED: $::failures"

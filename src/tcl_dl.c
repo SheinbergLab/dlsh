@@ -9996,7 +9996,7 @@ static DYN_LIST *dynListScanString(Tcl_Interp *interp, DYN_LIST *dl,
 	for (i = 0; i < DYN_LIST_N(dl); i++) {
 	  format = "%f";
 	  result = sscanf(vals[i], format, &floatVal);
-	  if (!result) {
+	  if (result != 1) {	/* EOF on a blank string is a failure too */
 	  result_error:
 	    dfuFreeDynList(newlist);
 	    return NULL;
