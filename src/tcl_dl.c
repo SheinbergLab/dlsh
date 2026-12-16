@@ -7312,14 +7312,26 @@ static int tclCompareDynListIndices (ClientData data, Tcl_Interp *interp,
     if (operation == DL_AND) op = DL_RELATION_AND;
     else op = DL_RELATION_OR;
 
-    newlist = dynListRelationListListIndices(dl1, dl2, op);
+    /*
+     * Fold all but the last list into a logical mask, and only the last
+     * pair into indices: an index result fed back in as an operand would
+     * be read as a mask.
+     */
+    if (argc == 3) {
+      newlist = dynListRelationListListIndices(dl1, dl2, op);
+      goto finished;
+    }
+    newlist = dynListRelationListList(dl1, dl2, op);
     for (i = 3; i < argc; i++) {
       if (!newlist) goto finished;
       if (tclFindDynList(interp, argv[i], &dl1) != TCL_OK) {
 	dfuFreeDynList(newlist);
 	return TCL_ERROR;
       }
-      newlist1 = dynListRelationListListIndices(newlist, dl1, op);
+      if (i == argc-1)
+	newlist1 = dynListRelationListListIndices(newlist, dl1, op);
+      else
+	newlist1 = dynListRelationListList(newlist, dl1, op);
       dfuFreeDynList(newlist);
       newlist = newlist1;
     }

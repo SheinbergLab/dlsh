@@ -131,6 +131,24 @@ check "dl_betweenEq on strings" \
     [dl_tcllist [dl_betweenEq [dl_slist a b c d] b c]] {0 1 1 0}
 
 ###########################################################################
+# dl_andIndex / dl_orIndex with 3+ lists fed the index result of the first
+# pair back in as a mask
+###########################################################################
+
+set a [dl_ilist 1 1 0 1]
+set b [dl_ilist 1 0 1 1]
+set c [dl_ilist 1 1 1 0]
+check "dl_andIndex of 2"  [dl_tcllist [dl_andIndex $a $b]] {0 3}
+check "dl_andIndex of 3"  [dl_tcllist [dl_andIndex $a $b $c]] {0}
+check "dl_andIndex of 3 (a b a)" [dl_tcllist [dl_andIndex $a $b $a]] {0 3}
+check "dl_orIndex of 3" \
+    [dl_tcllist [dl_orIndex [dl_ilist 0 0 0 1] [dl_ilist 0 1 0 0] \
+                            [dl_ilist 0 0 0 0]]] {1 3}
+check "dl_orIndex of 4" \
+    [dl_tcllist [dl_orIndex [dl_ilist 1 0 0 0 0] [dl_ilist 0 0 0 0 0] \
+                            [dl_ilist 0 0 1 0 0] [dl_ilist 0 0 0 0 1]]] {0 2 4}
+
+###########################################################################
 
 if {$::failures} {
     puts "FAILED: $::failures"
