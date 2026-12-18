@@ -59,54 +59,16 @@ static void seed_zrand(int seed)
 
 int raninit()
 {
-#ifdef _WIN32
-  __int64 timeval;
-
-  if (!QueryPerformanceFrequency((LARGE_INTEGER *) &timeval)) {
-    struct tm time;
-    mktime(&time);
-    my_rseed = (int) ((time.tm_sec*time.tm_sec) + time.tm_min +
-		      time.tm_hour*time.tm_mday);
-  }
-  else {
-    QueryPerformanceCounter((LARGE_INTEGER *) &timeval);
-    my_rseed = (int) timeval;
-  }
-  srand(my_rseed);
-  seed_zrand(my_rseed);
-  return((int) my_rseed);
-#elif defined(LINUX) || defined(MACOS) || defined(FREEBSD)
-  FILE *fp;
-  if ((fp = fopen("/dev/urandom", "r")) == NULL) {
-    my_rseed = 1234567;	/* should never happen */
-  }
-  else {
-    fread(&my_rseed, sizeof(int), 1, fp);
-    fclose(fp);
-  }
-  srand48(my_rseed);
-  srand(my_rseed);
-  seed_zrand(my_rseed);
-  return(my_rseed);
-#else
-  struct timeval time;
-  struct timezone tz;
-#ifndef QNX
-  my_rseed = (int) ((time.tv_sec*time.tv_sec) + time.tv_usec+time.tm_min);
-#else
-  my_rseed = (int) ((time.tv_sec*time.tv_sec) + time.tv_usec);
-#endif
-  srand48(my_rseed);
-  seed_zrand(my_rseed);
-  return(my_rseed);
-#endif
+  /* the load-time seed is an auto-seed like dl_srand 0 */
+  return ranset(0);
 }
 
 /*
  * ranset(int seed)
  *   If seed > 0: use that seed directly
- *   If seed <= 0: auto-seed from system entropy (like raninit)
- *   Returns the seed that was used
+ *   If seed <= 0: auto-seed from system entropy (as raninit does)
+ *   Returns the seed that was used.  An auto-chosen seed is always
+ *   positive (1..2^31-1), so passing it back to ranset() replays it.
  */
 
 int ranset(int seed)
@@ -148,6 +110,9 @@ int ranset(int seed)
         my_rseed = (int) ((time.tv_sec*time.tv_sec) + time.tv_usec);
 #endif
 #endif
+        /* fold into 1..2^31-1: seeds <= 0 mean "auto", so a negative
+           auto-seed could never be passed back to replay a run */
+        my_rseed = (int) ((unsigned int) my_rseed % 2147483647u) + 1;
     }
 
     /* Seed all the generators */

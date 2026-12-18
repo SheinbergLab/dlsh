@@ -292,6 +292,26 @@ check "dl_zrand mean near 0" [expr {abs([dl_mean $z]) < 0.05}] 1
 check "dl_zrand sd near 1"   [expr {abs([dl_std $z] - 1) < 0.05}] 1
 
 ###########################################################################
+# auto-chosen seeds (load time, dl_srand 0, negative seeds) could be
+# negative, and a negative seed passed back to dl_srand means "auto", so
+# the run could not be replayed
+###########################################################################
+
+set ok 1
+foreach i [lrange [dl_tcllist [dl_fromto 0 200]] 0 end] {
+    set s [dl_srand [expr {$i % 2 ? 0 : -$i - 1}]]
+    if {$s <= 0} { set ok 0; puts "  auto seed $s" }
+}
+check "auto-chosen seeds are always positive" $ok 1
+set s [dl_srand 0]
+set u1 [dl_tcllist [dl_urand 3]]
+set z1 [dl_tcllist [dl_zrand 3]]
+check "dl_srand passes an auto seed back unchanged" [dl_srand $s] $s
+check "  ...and it replays dl_urand" [dl_tcllist [dl_urand 3]] $u1
+check "  ...and dl_zrand" [dl_tcllist [dl_zrand 3]] $z1
+check "positive seeds are still used as given" [dl_srand 2147483647] 2147483647
+
+###########################################################################
 
 if {$::failures} {
     puts "FAILED: $::failures"
