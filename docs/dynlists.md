@@ -242,6 +242,18 @@ you run on *that* never touch the handle.
 
 ---
 
+## Random numbers and threads
+
+`dl_srand n` seeds every command that draws: `dl_urand`, `dl_irand`,
+`dl_zrand`, `dl_shuffle`, `dl_randfill`, `dl_randchoose` and `dl_pickone`.
+The generator belongs to the **thread**: a seeded script gives the same
+numbers whatever other threads are doing, and seeding one thread does not
+seed another. A thread that never calls `dl_srand` starts from a seed of its
+own, which `dl_srand` with no argument returns.
+
+Interpreters on the *same* thread share a generator, and loading dlsh into
+another interpreter there picks a new seed. Seed after creating it.
+
 ## Text records into columns
 
 Datapoints are often published as delimited text (`"x,y,show"`), and a file

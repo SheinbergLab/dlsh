@@ -69,11 +69,12 @@ jobs:
         #
         # Stage ALL of vfs/lib, not just vfs/lib/dlsh: tests that exercise a
         # pure-Tcl package (test_mp_sim_kinematics needs mp_sim) find nothing
-        # otherwise. Package libraries built here (tls, em, dslog) are what
-        # ctest's own stage_test_zip fixture adds to the zip it tests:
-        # test_tls, test_em_wide and test_dslog_* fail without them.
+        # otherwise. Package libraries built here (tls, em, dslog, tpool) are
+        # what ctest's own stage_test_zip fixture adds to the zip it tests:
+        # test_tls, test_em_wide, test_dslog_* and test_rand_threads fail
+        # without them.
         run: |
-          cmake --build build --target dlsh tls em dslog -j"$(nproc)"
+          cmake --build build --target dlsh tls em dslog tpool -j"$(nproc)"
           rm -rf zipstage && mkdir -p zipstage/lib
           cp -R vfs/lib/. zipstage/lib/
           dst="zipstage/lib/dlsh/$(uname -s)/$(uname -m)"; mkdir -p "$dst"
@@ -154,11 +155,12 @@ jobs:
         #
         # Stage ALL of vfs/lib, not just vfs/lib/dlsh: tests that exercise a
         # pure-Tcl package (test_mp_sim_kinematics needs mp_sim) find nothing
-        # otherwise. Package libraries built here (tls, em, dslog) are what
-        # ctest's own stage_test_zip fixture adds to the zip it tests:
-        # test_tls, test_em_wide and test_dslog_* fail without them.
+        # otherwise. Package libraries built here (tls, em, dslog, tpool) are
+        # what ctest's own stage_test_zip fixture adds to the zip it tests:
+        # test_tls, test_em_wide, test_dslog_* and test_rand_threads fail
+        # without them.
         run: |
-          cmake --build build --target dlsh tls em dslog -j"$(sysctl -n hw.ncpu)"
+          cmake --build build --target dlsh tls em dslog tpool -j"$(sysctl -n hw.ncpu)"
           rm -rf zipstage && mkdir -p zipstage/lib
           cp -R vfs/lib/. zipstage/lib/
           dst="zipstage/lib/dlsh/$(uname -s)/$(uname -m)"; mkdir -p "$dst"

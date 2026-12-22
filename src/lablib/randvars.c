@@ -28,8 +28,46 @@ static float ran4(int *idum);  /* Numerical recipes                    */
 static float gasdev(int *idum);
 static void psdes(unsigned int *lword, unsigned int *irword);
 
-double drand48();
-static int my_rseed = 0; 
+/*
+ * All generator state is per thread, so a thread that seeds with ranset()
+ * draws the same numbers whatever other threads are doing.  A thread that
+ * draws without having seeded is auto-seeded on its first draw.
+ */
+#if defined(_MSC_VER)
+#define RAND_TLS __declspec(thread)
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L && \
+  !defined(__STDC_NO_THREADS__)
+#define RAND_TLS _Thread_local
+#else
+#define RAND_TLS __thread
+#endif
+
+static RAND_TLS int my_rseed = 0;
+static RAND_TLS int rand_seeded = 0;	/* has this thread been seeded? */
+
+/*
+ * The generator behind frand() and ran(), except on Windows, which uses
+ * ran4.  It is POSIX drand48/lrand48 written out, because libc keeps one
+ * drand48 state for the whole process; the sequences are the same.
+ */
+#if !defined(OS2) && !defined(_WIN32)
+static RAND_TLS unsigned long long rand48_state = 0;
+
+static void seed_rand48(int seed)
+{
+  rand48_state = ((unsigned long long) (unsigned int) seed << 16) | 0x330EULL;
+}
+
+static unsigned long long next_rand48(void)
+{
+  rand48_state = (rand48_state * 0x5DEECE66DULL + 0xBULL) & 0xFFFFFFFFFFFFULL;
+  return rand48_state;
+}
+#else
+/* ran4 counts up from the seed as it draws; kept apart from my_rseed so
+   that ranget() still returns the seed */
+static RAND_TLS int ran4_state = 0;
+#endif
 
 /*
  * State of the ran1/gasdev generator behind zrand().  It is kept apart
@@ -37,11 +75,11 @@ static int my_rseed = 0;
  * ranget() stopped returning the seed), and it is reset by seed_zrand()
  * from raninit()/ranset(), so seeding replays zrand() as it does frand().
  */
-static int zrand_state = 0;
-static int ran1_iy = 0;
-static int ran1_iv[32];		/* NTAB */
-static int gasdev_iset = 0;
-static float gasdev_gset;
+static RAND_TLS int zrand_state = 0;
+static RAND_TLS int ran1_iy = 0;
+static RAND_TLS int ran1_iv[32];		/* NTAB */
+static RAND_TLS int gasdev_iset = 0;
+static RAND_TLS float gasdev_gset;
 
 static void seed_zrand(int seed)
 {
@@ -51,6 +89,15 @@ static void seed_zrand(int seed)
   zrand_state = -(int) (u % 2147483646u + 1);
   ran1_iy = 0;
   gasdev_iset = 0;
+}
+
+static int auto_seed(void);
+static void seed_thread(int seed);
+
+/* called before every draw: a thread that never seeded gets its own seed */
+static void check_seeded(void)
+{
+  if (!rand_seeded) seed_thread(auto_seed());
 }
 
 /*
@@ -69,77 +116,84 @@ int raninit()
  *   If seed <= 0: auto-seed from system entropy (as raninit does)
  *   Returns the seed that was used.  An auto-chosen seed is always
  *   positive (1..2^31-1), so passing it back to ranset() replays it.
+ *   Only the calling thread's generators are seeded.
  */
 
 int ranset(int seed)
 {
-    if (seed > 0) {
-        /* Use provided seed directly */
-        my_rseed = seed;
-    }
-    else {
-        /* Auto-seed from system entropy */
+    if (seed <= 0) seed = auto_seed();
+    seed_thread(seed);
+
+    /* nothing here draws from libc's rand(), but other code in the process
+       may (stim2 modules do); that state is shared by all threads */
+    srand(seed);
+
+    return seed;
+}
+
+/* choose a seed in 1..2^31-1 from system entropy */
+static int auto_seed(void)
+{
+    int seed = 1234567;		/* if there is no entropy to be had */
+
 #ifdef _WIN32
-        __int64 timeval;
-        if (!QueryPerformanceFrequency((LARGE_INTEGER *) &timeval)) {
-            struct tm time;
-            mktime(&time);
-            my_rseed = (int) ((time.tm_sec*time.tm_sec) + time.tm_min +
-                              time.tm_hour*time.tm_mday);
-        }
-        else {
-            QueryPerformanceCounter((LARGE_INTEGER *) &timeval);
-            my_rseed = (int) timeval;
-        }
+    __int64 timeval;
+    if (QueryPerformanceCounter((LARGE_INTEGER *) &timeval))
+        seed = (int) timeval;
+    else
+        seed = (int) time(NULL);
 #elif defined(LINUX) || defined(MACOS) || defined(FREEBSD)
-        FILE *fp;
-        if ((fp = fopen("/dev/urandom", "r")) == NULL) {
-            my_rseed = 1234567;
-        }
-        else {
-            fread(&my_rseed, sizeof(int), 1, fp);
-            fclose(fp);
-        }
-#else
-        struct timeval time;
-        struct timezone tz;
-        gettimeofday(&time, &tz);
-#ifndef QNX
-        my_rseed = (int) ((time.tv_sec*time.tv_sec) + time.tv_usec);
-#else
-        my_rseed = (int) ((time.tv_sec*time.tv_sec) + time.tv_usec);
-#endif
-#endif
-        /* fold into 1..2^31-1: seeds <= 0 mean "auto", so a negative
-           auto-seed could never be passed back to replay a run */
-        my_rseed = (int) ((unsigned int) my_rseed % 2147483647u) + 1;
+    FILE *fp;
+    if ((fp = fopen("/dev/urandom", "r")) != NULL) {
+        if (fread(&seed, sizeof(int), 1, fp) != 1) seed = 1234567;
+        fclose(fp);
     }
-
-    /* Seed all the generators */
-#if defined(LINUX) || defined(MACOS) || defined(FREEBSD)
-    srand48(my_rseed);
+#else
+    struct timeval time;
+    struct timezone tz;
+    gettimeofday(&time, &tz);
+    seed = (int) ((time.tv_sec*time.tv_sec) + time.tv_usec);
 #endif
-    srand(my_rseed);
-    seed_zrand(my_rseed);
 
-    return my_rseed;
+    /* threads can start within one clock tick, so mix in something that
+       differs between live threads: where this thread's state is stored */
+    seed ^= (int) ((unsigned int) ((size_t) &rand_seeded >> 3) * 2654435761u);
+
+    /* fold into 1..2^31-1: seeds <= 0 mean "auto", so a negative
+       auto-seed could never be passed back to replay a run */
+    return (int) ((unsigned int) seed % 2147483647u) + 1;
+}
+
+/* seed all of this thread's generators */
+static void seed_thread(int seed)
+{
+    my_rseed = seed;
+#if !defined(OS2) && !defined(_WIN32)
+    seed_rand48(seed);
+#else
+    ran4_state = seed;
+#endif
+    seed_zrand(seed);
+    rand_seeded = 1;
 }
 
 /*
- * ranget() - return current seed value
+ * ranget() - return this thread's current seed value
  */
 int ranget(void)
 {
+    check_seeded();
     return my_rseed;
 }
 
 int ran(int n)
 {
+  check_seeded();
 #if defined (OS2) || defined(_WIN32)
-  return((int) (ran4((int *)&my_rseed) * n));
+  return((int) (ran4(&ran4_state) * n));
 #else
   if (!n) return 0;
-  return(lrand48() % n);
+  return((long) (next_rand48() >> 17) % n);	/* lrand48() % n */
 #endif
 }
 
@@ -164,10 +218,11 @@ int ran_range (int lo, int hi)
 float
 frand()
 {
+  check_seeded();
 #if defined (OS2) || defined (_WIN32)
-  return(ran4((int *) &my_rseed));
+  return(ran4(&ran4_state));
 #else
-  return((float) drand48());
+  return((float) (next_rand48() / 281474976710656.0));	/* drand48() */
 #endif
 }
 
@@ -179,6 +234,7 @@ frand()
 float 
 zrand()
 {
+  check_seeded();
   return(gasdev(&zrand_state));
 }
 
@@ -375,7 +431,7 @@ static float ran4(int *idum)
 {
 	void psdes(unsigned int *lword, unsigned int *irword);
 	unsigned int irword,itemp,lword;
-	static int idums = 0;
+	static RAND_TLS int idums = 0;
 
 	static unsigned int jflone = 0x3f800000;
 	static unsigned int jflmsk = 0x007fffff;
