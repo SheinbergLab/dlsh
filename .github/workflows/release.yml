@@ -6,10 +6,11 @@ on:
       - '*'
 
 env:
-  # TEA package versions - update these when upgrading
-  TCL_VERSION: "9.0.4"
-  TCL_TAG: "core-9-0-4"
-  TK_TAG: "core-9-0-4"
+  # TEA package versions - update these when upgrading. Tcl/Tk must match
+  # DLSH_TCL_PATCHLEVEL in CMakeLists.txt.
+  TCL_VERSION: "9.1.0"
+  TCL_TAG: "core-9-1-0"
+  TK_TAG: "core-9-1-0"
   TDOM_VERSION: "0.9.6"
   TKTABLE_VERSION: "2.12.1"
   TKTABLE_TAG: "tktable-2-12-1"

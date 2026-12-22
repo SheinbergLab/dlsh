@@ -1254,11 +1254,14 @@ EXPORT(int,Tclbox_Init) (Tcl_Interp *interp)
 int Tclbox_Init(Tcl_Interp *interp)
 #endif
 {
+  /* The oldest Tcl allowed is the one whose headers this was compiled with.
+     Code built with newer headers can load into an older interpreter and then
+     crash (9.1's Tcl_FindHashEntry in a 9.0 host); refuse with a message. */
   if (
 #ifdef USE_TCL_STUBS
-      Tcl_InitStubs(interp, "8.6-", 0)
+      Tcl_InitStubs(interp, TCL_VERSION "-", 0)
 #else
-      Tcl_PkgRequire(interp, "Tcl", "8.6-", 0)
+      Tcl_PkgRequire(interp, "Tcl", TCL_VERSION "-", 0)
 #endif
       == NULL) {
     return TCL_ERROR;

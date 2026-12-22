@@ -112,7 +112,7 @@ static int dlsh_path_exists(const char *path)
  *     good for Linux / dev / CI artifacts.
  *   - Signable build: the executable has no trailing data; the runtime ships in
  *     a sidecar "dlsh-runtime.zip" (next to the exe, or ../Resources in a .app)
- *     carrying lib/tcl9.0 + lib/tk9.0. Mount it at //zipfs:/dlsh_runtime and
+ *     carrying lib/tcl<ver> + lib/tk<ver>. Mount it at //zipfs:/dlsh_runtime and
  *     point TCL_LIBRARY/TK_LIBRARY there.
  *
  * Best-effort: if nothing is found, Tcl falls back to its own search.
@@ -146,10 +146,10 @@ static void Dlsh_BootstrapRuntime(void)
                 && !dlsh_path_exists("//zipfs:/dlsh_runtime/lib")) {
             continue;
         }
-        if (dlsh_path_exists("//zipfs:/dlsh_runtime/lib/tcl9.0/init.tcl")) {
-            setenv("TCL_LIBRARY", "//zipfs:/dlsh_runtime/lib/tcl9.0", 1);
-            if (dlsh_path_exists("//zipfs:/dlsh_runtime/lib/tk9.0/tk.tcl")) {
-                setenv("TK_LIBRARY", "//zipfs:/dlsh_runtime/lib/tk9.0", 1);
+        if (dlsh_path_exists("//zipfs:/dlsh_runtime/lib/tcl" TCL_VERSION "/init.tcl")) {
+            setenv("TCL_LIBRARY", "//zipfs:/dlsh_runtime/lib/tcl" TCL_VERSION, 1);
+            if (dlsh_path_exists("//zipfs:/dlsh_runtime/lib/tk" TCL_VERSION "/tk.tcl")) {
+                setenv("TK_LIBRARY", "//zipfs:/dlsh_runtime/lib/tk" TCL_VERSION, 1);
             }
             return;
         }

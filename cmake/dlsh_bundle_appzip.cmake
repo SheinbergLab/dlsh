@@ -9,8 +9,8 @@
 #       __LINKEDIT breaks macOS code signing -- fine for Linux / dev / CI
 #       artifacts, not for notarized distribution.
 #
-#   MODE=sidecar (signable): build dlsh-runtime.zip with lib/tcl9.0/ [+
-#       lib/tk9.0/] next to the executable. The binary has no trailing data, so
+#   MODE=sidecar (signable): build dlsh-runtime.zip with lib/tcl<ver>/ [+
+#       lib/tk<ver>/] next to the executable. The binary has no trailing data, so
 #       it signs cleanly; Dlsh_BootstrapRuntime() mounts the sidecar and points
 #       TCL_LIBRARY/TK_LIBRARY into it. NB: the runtime zip is intentionally NOT
 #       named dlsh.zip -- that name (and //zipfs:/dlsh) belongs to the dlsh
@@ -72,16 +72,16 @@ if(MODE STREQUAL "append")
   message(STATUS "dlsh: appended //zipfs:/app archive (${_members}) to ${EXE}")
 
 elseif(MODE STREQUAL "sidecar")
-  # dlsh.zip layout: lib/tcl9.0/ [+ lib/tk9.0/], placed next to the executable.
+  # dlsh.zip layout: lib/tcl<ver>/ [+ lib/tk<ver>/], placed next to the executable.
   file(MAKE_DIRECTORY "${STAGE}/lib")
-  file(RENAME "${STAGE}/tcl_library" "${STAGE}/lib/tcl9.0")
+  file(RENAME "${STAGE}/tcl_library" "${STAGE}/lib/tcl${TCL_VERSION}")
   if(TK_LIBDIR)
-    file(COPY "${TK_LIBDIR}/" DESTINATION "${STAGE}/lib/tk9.0")
+    file(COPY "${TK_LIBDIR}/" DESTINATION "${STAGE}/lib/tk${TCL_VERSION}")
   endif()
   get_filename_component(_exedir "${EXE}" DIRECTORY)
   set(_zip "${_exedir}/dlsh-runtime.zip")
   _make_zip("${_zip}" lib)
-  message(STATUS "dlsh: wrote sidecar runtime ${_zip} (lib/tcl9.0 [+ lib/tk9.0])")
+  message(STATUS "dlsh: wrote sidecar runtime ${_zip} (lib/tcl${TCL_VERSION} [+ lib/tk${TCL_VERSION}])")
 
 else()
   message(FATAL_ERROR "dlsh_bundle_appzip: unknown MODE '${MODE}'")

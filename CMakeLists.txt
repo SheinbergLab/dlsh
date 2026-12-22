@@ -39,13 +39,22 @@ set(NANOARROW_BUILD_BENCHMARKS OFF CACHE INTERNAL "")
 set(NANOARROW_IPC ON CACHE INTERNAL "")
 set(NANOARROW_FLATCC ON CACHE INTERNAL "")
 
+#----- Tcl/Tk version -----
+# The one place this build's Tcl version is set; tags and library names below
+# follow from it. release.yml pins the same version for tdom and Tktable.
+# Keep it no newer than the Tcl dserv and stim2 ship: libdlsh refuses to load
+# into an interpreter older than the headers it was compiled against.
+set(DLSH_TCL_VERSION 9.1)
+set(DLSH_TCL_PATCHLEVEL ${DLSH_TCL_VERSION}.0)
+string(REPLACE "." "-" DLSH_TCL_TAG "core-${DLSH_TCL_PATCHLEVEL}")
+
 #----- tcl (stub library only) -----
 # TCL doesn't have native CMake support, so we fetch the source and build
 # just the stub library ourselves. This is sufficient for extensions.
 FetchContent_Declare(
     tcl
     GIT_REPOSITORY https://github.com/tcltk/tcl.git
-    GIT_TAG        core-9-0-1
+    GIT_TAG        ${DLSH_TCL_TAG}
     GIT_SHALLOW    TRUE
     EXCLUDE_FROM_ALL  # Don't try to build TCL's (non-existent) CMake project
 )
@@ -57,7 +66,7 @@ FetchContent_MakeAvailable(tcl)
 FetchContent_Declare(
     tk
     GIT_REPOSITORY https://github.com/tcltk/tk.git
-    GIT_TAG        core-9-0-1
+    GIT_TAG        ${DLSH_TCL_TAG}
     GIT_SHALLOW    TRUE
     EXCLUDE_FROM_ALL
 )
@@ -85,7 +94,7 @@ endif()
 
 set_target_properties(tclstub PROPERTIES
     POSITION_INDEPENDENT_CODE ON
-    OUTPUT_NAME "tclstub9.0"
+    OUTPUT_NAME "tclstub${DLSH_TCL_VERSION}"
 )
 
 #----- box2d -----
@@ -465,7 +474,7 @@ endif()
 #   cmake --build build --target dlsh_interp
 #
 # Self-contained (default): Tcl AND Tk are built from pinned source (the same
-# core-9-0-1 used elsewhere) and statically linked, then their script libraries
+# version used elsewhere) and statically linked, then their script libraries
 # are appended to the binary as a Tcl-9 //zipfs:/app archive. The result is one
 # portable executable that needs no Tcl/Tk install on the target -- Aqua/Cocoa
 # on macOS, X11 on Linux -- matching the brew-free deployment goal. Set
@@ -498,13 +507,13 @@ if(DLSH_BUILD_INTERP)
 
         ########################################################################
         # 1. Tcl, static, from the already-fetched pinned source. --disable-shared
-        #    leaves the script library as <build>/libtcl9.0.1.zip (we append it
-        #    later); install gives us libtcl9.0.a + tclConfig.sh.
+        #    leaves the script library as <build>/libtcl<patchlevel>.zip (we append it
+        #    later); install gives us libtcl<version>.a + tclConfig.sh.
         ########################################################################
         set(_tcl_bld  ${CMAKE_BINARY_DIR}/dlsh-tcl/build)
         set(_tcl_inst ${CMAKE_BINARY_DIR}/dlsh-tcl/install)
-        set(_tcl_lib  ${_tcl_inst}/lib/libtcl9.0.a)
-        set(_tcl_zip  ${_tcl_bld}/libtcl9.0.1.zip)   # the tcl_library/ archive
+        set(_tcl_lib  ${_tcl_inst}/lib/libtcl${DLSH_TCL_VERSION}.a)
+        set(_tcl_zip  ${_tcl_bld}/libtcl${DLSH_TCL_PATCHLEVEL}.zip)   # the tcl_library/ archive
         ExternalProject_Add(dlsh_tcl
             SOURCE_DIR        ${tcl_SOURCE_DIR}
             BINARY_DIR        ${_tcl_bld}
@@ -560,7 +569,7 @@ if(DLSH_BUILD_INTERP)
                 set(_tk_winsys "")
             endif()
             set(_tk_bld ${CMAKE_BINARY_DIR}/dlsh-tk/build)
-            set(_tk_lib ${_tk_bld}/libtcl9tk9.0.a)
+            set(_tk_lib ${_tk_bld}/libtcl9tk${DLSH_TCL_VERSION}.a)
             ExternalProject_Add(dlsh_tk
                 DEPENDS           dlsh_tcl
                 SOURCE_DIR        ${tk_SOURCE_DIR}
@@ -606,6 +615,7 @@ OFF emits a sidecar dlsh-runtime.zip so the binary signs cleanly" ON)
             COMMAND ${CMAKE_COMMAND}
                 -D MODE=${_zip_mode}
                 -D EXE=$<TARGET_FILE:dlsh_interp>
+                -D TCL_VERSION=${DLSH_TCL_VERSION}
                 -D TCL_ZIP=${_tcl_zip}
                 -D TK_LIBDIR=${_tk_libdir}
                 -D STAGE=${CMAKE_BINARY_DIR}/dlsh-appzip
@@ -617,7 +627,7 @@ OFF emits a sidecar dlsh-runtime.zip so the binary signs cleanly" ON)
     else()
         # --- Quick dev build: link a prebuilt full Tcl, library found on disk. ---
         set(DLSH_TCL_ROOT "/usr/local" CACHE PATH "Prefix with prebuilt full Tcl 9")
-        find_library(DLSH_TCL_LIB NAMES tcl9.0 tcl9 tcl
+        find_library(DLSH_TCL_LIB NAMES tcl${DLSH_TCL_VERSION}
                      PATHS "${DLSH_TCL_ROOT}/lib" NO_DEFAULT_PATH)
         if(NOT DLSH_TCL_LIB)
             message(FATAL_ERROR "DLSH_SELFCONTAINED=OFF: no full Tcl under "

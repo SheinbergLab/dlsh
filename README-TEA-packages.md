@@ -30,8 +30,8 @@ vfs/lib/<package>/
 ```yaml
 env:
   # TEA package versions - update these when upgrading
-  TCL_VERSION: "9.0.1"
-  TCL_TAG: "core-9-0-1"
+  TCL_VERSION: "9.1.0"
+  TCL_TAG: "core-9-1-0"
   TDOM_VERSION: "0.9.6"
   NEW_PACKAGE_VERSION: "1.2.3"  # <-- add new package
 ```
