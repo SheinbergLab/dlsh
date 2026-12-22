@@ -388,6 +388,16 @@ int dlRefCount(Tcl_Interp *interp, DYN_LIST *dl)
   return ref ? ref->objrefs : 0;
 }
 
+/* Cut a list loose from its handle, because something else owns it now.
+ *
+ * Every command that MOVES a list -- into a dyngroup, a sublist slot, or a
+ * new name -- must call this. The argument object is still alive while the
+ * command runs, and is dropped just after it. For a list a proc returned
+ * with a plain `return`, that object is the ONLY claim left (the frame's went
+ * with the frame), so its drop looks like the list's last reference: dlRefDrop
+ * takes the list back into the current frame, renaming it, and the group and
+ * the frame then both own it. `dl_set g:c [myproc]` lost its column that way
+ * and crashed on a double free later. */
 void dlRefInvalidate(Tcl_Interp *interp, DYN_LIST *dl)
 {
   dlRefListFreed(dl);

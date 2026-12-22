@@ -3434,6 +3434,7 @@ static int tclAddExistingListDynGroup (ClientData data, Tcl_Interp *interp,
       /* the hidden variable goes with the list, or its delete trace is
          orphaned and fires on a name that may later be recycled */
       dlReleaseHiddenVar(interp, oldname);
+      dlRefInvalidate(interp, dl);	/* see dlRefInvalidate: now the group's */
     }
     else {
       char *colon;
@@ -4550,6 +4551,7 @@ static int tclSetDynList (ClientData data, Tcl_Interp *interp,
 	  movedfrom[DYN_LIST_NAME_SIZE-1] = 0;
 	  Tcl_DeleteHashEntry(entryPtr);
 	  dlReleaseHiddenVar(interp, movedfrom);
+	  dlRefInvalidate(interp, dl);	/* see dlRefInvalidate: now the group's */
 
 	  strncpy(DYN_LIST_NAME(dl), colon+1, DYN_LIST_NAME_SIZE-1);
 	  dfuAddDynGroupExistingList(dg, DYN_LIST_NAME(dl), dl);
@@ -4632,6 +4634,7 @@ static int tclSetDynList (ClientData data, Tcl_Interp *interp,
     movedfrom[DYN_LIST_NAME_SIZE-1] = 0;
     Tcl_DeleteHashEntry(entryPtr);
     dlReleaseHiddenVar(interp, movedfrom);
+    dlRefInvalidate(interp, dl);	/* see dlRefInvalidate: has a new owner */
 
     /* Change the element of the group */
     if (replace_grouplist) {
@@ -4893,6 +4896,7 @@ static int tclLocalDynList (ClientData data, Tcl_Interp *interp,
 		     (Tcl_VarTraceProc *) tclDeleteLocalDynList, (ClientData) DYN_LIST_NAME(dl));
       Tcl_UnsetVar(interp, DYN_LIST_NAME(dl), 0);
     }
+    dlRefInvalidate(interp, dl);	/* see dlRefInvalidate: has a new owner */
     
     strncpy(DYN_LIST_NAME(dl), newname, DYN_LIST_NAME_SIZE-1);
     entryPtr = Tcl_CreateHashEntry(&dlinfo->dlTable, newname, &newentry);

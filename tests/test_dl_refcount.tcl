@@ -371,6 +371,73 @@ proc corner_avoided {} {
 ok "corner: a dl_* use first avoids it" [corner_avoided] {survives}
 
 ###########################################################################
+# 6b. A returned list handed straight to a command that MOVES it
+#
+#  `dl_set g:c [myproc]`: nothing else holds the list, so it is moved, not
+#  copied. After a plain `return` the argument object held the list's only
+#  claim, and dropping it after the command took the list back out of the
+#  group: the column was gone, with no error, and the group and the frame
+#  both freed it later. A list built inline was safe (its frame still had a
+#  claim), and so was dl_return, which is why this went unnoticed.
+###########################################################################
+
+proc mk_direct {} { return [dl_ilist 1 2 3] }
+proc mk_var {}    { set x [dl_ilist 1 2 3]; return $x }
+proc mk_local {}  { dl_local x [dl_ilist 1 2 3]; dl_return $x }
+proc mk_dlret {}  { dl_return [dl_ilist 1 2 3] }
+proc mk_nested {} { return [mk_var] }
+proc col {} { expr {[dl_exists mvg:c] ? [dl_tcllist mvg:c] : "LOST"} }
+
+proc move_all {} {
+    set got {}
+    foreach mk {mk_direct mk_var mk_local mk_dlret mk_nested} {
+        # a new column, over an existing column, by dg_addExistingList
+        dg_create mvg
+        dl_set mvg:c [$mk];               lappend got [col]
+        dl_set mvg:c [$mk];               lappend got [col]
+        dg_delete mvg
+        dg_create mvg
+        dg_addExistingList mvg [$mk] c;   lappend got [col]
+        dg_delete mvg
+        # into a sublist's slot
+        dg_create mvg
+        dl_set mvg:c [dl_llist [dl_ilist 9] [dl_ilist 8]]
+        dl_set mvg:c:0 [$mk];             lappend got [dl_tcllist mvg:c:0]
+        dg_delete mvg
+        # to a name, and to a dl_local
+        dl_set mv_named [$mk];            lappend got [dl_tcllist mv_named]
+        dl_delete mv_named
+        dl_local loc [$mk];               lappend got [dl_tcllist $loc]
+    }
+    return [lsort -unique $got]
+}
+set before [nlists]
+ok "a returned list survives being moved (in a proc)" [move_all] {{1 2 3}}
+ok "...and leaves no lists behind" [expr {[nlists] - $before}] 0
+
+# At global scope no frame exits, so what would hide in a proc shows here
+dg_create mvg
+dl_set mvg:c [mk_var]
+ok "...at global scope" [col] {1 2 3}
+ok "...where the group is the only owner" [expr {[nlists] - $before}] 0
+dl_set mvg:d [mk_direct]
+dl_set mvg:c [mk_direct]
+dg_delete mvg
+
+# Freed exactly once: before the fix this aborted within a few rounds
+for {set i 0} {$i < 2000} {incr i} { move_all }
+ok "...and is freed once (2000 rounds)" [expr {[nlists] - $before}] 0
+
+# A list a variable holds is still copied, and still usable
+dg_create mvg
+set held [mk_var]
+dl_set mvg:c $held
+dl_set mvg:c:0 99
+ok "a held list is copied, not moved" [dl_tcllist $held] {1 2 3}
+dg_delete mvg
+unset held
+
+###########################################################################
 # 7. Memory soak: RSS must plateau, not climb
 #
 # The census above proves lists leave dlTable; this proves the memory goes
