@@ -669,6 +669,7 @@ OFF emits a sidecar dlsh-runtime.zip so the binary signs cleanly" ON)
         test_char_bytes
         test_impro         # SKIPs unless the impro target was built
         test_impro_pixels  # SKIPs likewise
+        test_impro_ops     # SKIPs likewise
         test_dg_extension
         test_dg_arrow
         test_dslog_tables

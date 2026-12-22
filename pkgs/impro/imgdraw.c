@@ -29,35 +29,46 @@ static float cf[8] = {1.0, 0.923879, 0.707106, 0.461748,
  *                       Image Creation/Deletion
  ****************************************************************************
  */
-IMG_IMAGE *initimage (int width, int height, int depth, char *name)
+/* a width and height of at least 1, 1-4 channels, and sizes that fit an int */
+static int valid_dims(int width, int height, int depth)
 {
-  IMG_IMAGE *Image = (IMG_IMAGE *)calloc (1, sizeof(IMG_IMAGE));
-  Image->width = width;
-  Image->height = height;
-  Image->depth = depth;
-  Image->size = Image->width * Image->height * Image->depth;
-  Image->data = (byte *)calloc (Image->size, sizeof(byte));
-  strncpy(Image->name, name, 127);
-  return ((IMG_IMAGE *)Image);
+  return width > 0 && height > 0 && depth > 0 && depth <= 4 &&
+    (double) width*height*depth <= 0x7fffffff;
 }
 
+/* these return NULL if the size is not valid or there is no memory */
+IMG_IMAGE *initimage (int width, int height, int depth, char *name)
+{
+  IMG_IMAGE *Image;
+  byte *vals;
+  if (!valid_dims(width, height, depth)) return NULL;
+  vals = (byte *)calloc ((size_t) width*height*depth, sizeof(byte));
+  if (!vals) return NULL;
+  if (!(Image = initimage_withvals(width, height, depth, name, vals)))
+    free(vals);
+  return Image;
+}
+
+/* the image takes over vals, unless this returns NULL */
 IMG_IMAGE *initimage_withvals (int width, int height, int depth, char *name, 
 			       unsigned char *vals)
 {
-  IMG_IMAGE *Image = (IMG_IMAGE *)calloc (1, sizeof(IMG_IMAGE));
+  IMG_IMAGE *Image;
+  if (!valid_dims(width, height, depth)) return NULL;
+  if (!(Image = (IMG_IMAGE *)calloc (1, sizeof(IMG_IMAGE)))) return NULL;
   Image->width = width;
   Image->height = height;
   Image->depth = depth;
   Image->size = Image->width * Image->height * Image->depth;
   Image->data = (byte *)vals;
   strncpy(Image->name, name, 127);
-  return ((IMG_IMAGE *)Image);
+  return Image;
 }
 
 IMG_IMAGE *img_copy(IMG_IMAGE *img, char *name)
 {
   IMG_IMAGE *newimg = initimage (img->width, img->height, img->depth, name);
-  memcpy(newimg->data, img->data, img->size);
+  if (newimg) memcpy(newimg->data, img->data, img->size);
   return newimg;
 }
 
@@ -416,7 +427,7 @@ int img_gamma(IMG_IMAGE *img, float gamma)
   
   /* Make a lookup table */
   for (i = 0; i < 256; i++) lut[i] = 255.0 * pow (i/255.0, g);
-  while (size--) *p = lut[*p++];
+  for (; size--; p++) *p = lut[*p];
   return 1;
 }
 

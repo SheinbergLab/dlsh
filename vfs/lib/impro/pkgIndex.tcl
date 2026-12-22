@@ -9,7 +9,7 @@
 # full path name of this file's directory.
 
 
-package ifneeded impro 1.4 [list apply {{lib args} {
+package ifneeded impro 2.0 [list apply {{lib args} {
     if {![file exists $lib]} {
         return -code error "impro: compiled library not present in this\
  dlsh.zip -- no $::tcl_platform(os)/$::tcl_platform(machine) build of\

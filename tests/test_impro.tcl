@@ -2,7 +2,7 @@
 #
 # test_impro.tcl
 #   The impro package in a process with several interpreters, as in dserv, and
-#   its flood-filled polygons.
+#   its filled polygons.
 #
 #   1. Images belong to the interpreter that made them.  The table of images
 #      used to be shared by the whole process and was emptied whenever any
@@ -17,7 +17,7 @@
 #   6. A polygon that runs off the image is filled on the right side only.
 #      Its outline had one-pixel gaps at the border, and the flood fill leaked
 #      out.  And every part is filled when the border cuts it into several.
-#   7. img_equalize and img_edgeDetect use the arguments they are given.
+#   7. img_equalize uses the arguments it is given.
 #
 #   SKIPs if this dlsh.zip has no libimpro (target impro not built).
 #
@@ -330,8 +330,6 @@ check "img_equalize spreads grays 100-131 over a wide range ($lo-$hi)" \
     [expr {$hi - $lo > 150}] 1
 check "img_equalize names the new image" \
     [img_equalize $im 0 255 2 4 128 255 mine] mine
-check "img_edgeDetect names the new image" \
-    [img_edgeDetect $im 1 13.5 13.6 edges] edges
 img_delete ALL
 
 ###########################################################################

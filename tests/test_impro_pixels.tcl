@@ -8,11 +8,12 @@
 #   the round aperture masks, the planko planks, blob outlines -- and polygons
 #   that are concave, cross themselves or run off the image.
 #
-#   Another way of drawing them may place an edge one pixel further in or out,
-#   but no more: where an image and its reference differ, each must have the
-#   other's color within one pixel (diagonals count).  That fails for a shape
-#   moved by two pixels, holes, spills, missing lines and any new color, such
-#   as the grays of an antialiased edge.
+#   impro 2.0 draws them without the CImg library that 1.4 used, and its
+#   outlines are closer to the true edge.  So an edge may be one pixel further
+#   in or out, but no more: where an image and its reference differ, each must
+#   have the other's color within one pixel (diagonals count).  That fails for
+#   a shape moved by two pixels, holes, spills, missing lines and any new
+#   color, such as the grays of an antialiased edge.
 #
 #   Only shapes impro 1.4 filled correctly are recorded: it could leave a
 #   polygon empty or flood the wrong side of it (see test_impro.tcl).

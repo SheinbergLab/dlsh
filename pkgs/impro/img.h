@@ -8,6 +8,8 @@
  *
  ****************************************************************************/
 
+#include <stddef.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -41,7 +43,6 @@ IMG_IMAGE *initimage_withvals (int width, int height, int depth, char *name,
 void freeimage (IMG_IMAGE *p);
 
 IMG_IMAGE *img_copy(IMG_IMAGE *img, char *name);
-IMG_IMAGE *img_load (char *filename, char *name, int width, int height);
 IMG_IMAGE *img_blend(IMG_IMAGE *img1, IMG_IMAGE *img2, IMG_IMAGE *alpha,
 		     char *name);
 IMG_IMAGE *img_mix(IMG_IMAGE *img1, IMG_IMAGE *img2, float mixprop,
@@ -55,6 +56,28 @@ IMG_IMAGE *img_bias(IMG_IMAGE *src, int *m, int msize, char *name);
 float img_alphaArea(IMG_IMAGE *img);
 int   img_alphaBB(IMG_IMAGE *img, int *, int *, int *, int *, 
 		    float *, float *);
+
+/* imgops.c: each returns a new image */
+enum { IMG_POLY_FILL, IMG_POLY_SOLID, IMG_POLY_LINE, IMG_POLY_AROUND };
+IMG_IMAGE *img_polygon(IMG_IMAGE *img, int np, float *x, float *y,
+		       byte *color, int channels, int where, char *name);
+IMG_IMAGE *img_fillRegion(IMG_IMAGE *img, int x, int y, byte *color,
+			  char *name);
+int        img_countWhiteRegions(IMG_IMAGE *img);
+IMG_IMAGE *img_resize(IMG_IMAGE *img, int width, int height, int linear,
+		      char *name);
+IMG_IMAGE *img_crop(IMG_IMAGE *img, int x0, int y0, int x1, int y1,
+		    char *name);
+IMG_IMAGE *img_mirror(IMG_IMAGE *img, char axis, char *name);
+IMG_IMAGE *img_rotate(IMG_IMAGE *img, double angle, int linear, char *name);
+IMG_IMAGE *img_blur(IMG_IMAGE *img, double sigma, int extend, char *name);
+
+/* imgio.c: PNG and targa files in memory */
+enum { IMG_PNG, IMG_TARGA };
+int   img_decodeInfo(const byte *bytes, size_t n, int *w, int *h, int *d);
+byte *img_decode(const byte *bytes, size_t n, int *w, int *h, int *d);
+byte *img_encode(int format, const byte *pixels, int w, int h, int d,
+		 size_t *n);
 
 void img_invert(IMG_IMAGE *img);
 void img_copyarea(IMG_IMAGE *img_source, IMG_IMAGE *img_dest,

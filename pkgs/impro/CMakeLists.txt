@@ -31,7 +31,7 @@ include_directories(${TCL_INCLUDE_DIR} ${PROJECT_SOURCE_DIR})
 ###############################
 # impro
 ###############################
-add_library(impro SHARED cimg_funcs.cpp imgdraw.c lodepng.c targa.c tcl_impro.c clahe.c)
+add_library(impro SHARED tcl_impro.c imgdraw.c imgops.c imgio.c clahe.c)
 
 if(WIN32)
 if(CMAKE_SIZEOF_VOID_P EQUAL 8)
@@ -42,16 +42,15 @@ elseif(CMAKE_SIZEOF_VOID_P EQUAL 4)
 endif()
 elseif(APPLE)
     set(TCLLIB tclstub)
-    set(ZLIB z)
     set(BUNDLE_LOAD "-dynamiclib")
     set(DLSH dlsh)
 else()
     set(DLSH dlsh)
     set(TCLLIB tclstub)
-    set(ZLIB z)
+    set(MATHLIB m)
 endif()
 
-target_link_libraries(impro ${DLSH} ${TCLLIB} ${LZ4LIB} ${JANSSON}  ${ZLIB})
+target_link_libraries(impro ${DLSH} ${TCLLIB} ${LZ4LIB} ${JANSSON} ${MATHLIB})
 
 install(TARGETS impro LIBRARY DESTINATION lib/impro/${TCL_OS}/${TCL_MACHINE} COMPONENT dlsh-zip)
 install(DIRECTORY ${PROJECT_SOURCE_DIR} DESTINATION lib COMPONENT dlsh-zip FILES_MATCHING PATTERN *.tcl)

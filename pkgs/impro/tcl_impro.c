@@ -46,10 +46,6 @@
 #include "tcl_dl.h"
 #include "labtcl.h"
 #include <rawapi.h>
-#include "targa.h"
-#include "lodepng.h"
-
-#include "cimg_funcs.h"
 
 /*
  * The images belong to the interpreter that made them: dserv runs several
@@ -87,7 +83,6 @@ static void imgDeleteState(ClientData data, Tcl_Interp *interp)
 
 extern DYN_LIST *imageMakeDynList(IMG_IMAGE *image);
 
-enum IMPRO_POLYDRAW    { IMPRO_POLY1, IMPRO_POLY2, IMPRO_POLY3 };
 enum IMPRO_FROMSTRING   { IMPRO_FROM_BINARY, IMPRO_FROM_BASE64 };
 enum IMPRO_PNGOUTPUT   { IMPRO_PNG_TO_IMG, IMPRO_PNG_TO_DYNLIST };
 
@@ -132,22 +127,17 @@ static int imgAddHeaderCmd           (ClientData, Tcl_Interp *, int, char **);
 static int imgReadCmd                (ClientData, Tcl_Interp *, int, char **);
 static int imgReadRawCmd             (ClientData, Tcl_Interp *, int, char **);
 static int imgReadRawFilesCmd        (ClientData, Tcl_Interp *, int, char **);
-static int imgReadTargaCmd           (ClientData, Tcl_Interp *, int, char **);
-static int imgLoadTargaCmd           (ClientData, Tcl_Interp *, int, char **);
-static int imgWriteTargaCmd          (ClientData, Tcl_Interp *, int, char **);
-static int imgLoadPNGCmd             (ClientData, Tcl_Interp *, int, char **);
+static int imgReadPixelsCmd          (ClientData, Tcl_Interp *, int, char **);
+static int imgLoadPixelsCmd          (ClientData, Tcl_Interp *, int, char **);
+static int imgWritePixelsCmd         (ClientData, Tcl_Interp *, int, char **);
 static int imgToPNGCmd               (ClientData, Tcl_Interp *, int, char **);
-static int imgReadPNGCmd             (ClientData, Tcl_Interp *, int, char **);
-static int imgWritePNGCmd            (ClientData, Tcl_Interp *, int, char **);
+static int imgRetiredCmd             (ClientData, Tcl_Interp *, int, char **);
 static int imgDirCmd                 (ClientData, Tcl_Interp *, int, char **);
-
-static int imgShowImgCmd             (ClientData, Tcl_Interp *, int, char **);
 
 static int imgResizeImgCmd           (ClientData, Tcl_Interp *, int, char **);
 static int imgRescaleImgCmd          (ClientData, Tcl_Interp *, int, char **);
 
 static int imgDrawFillImgCmd         (ClientData, Tcl_Interp *, int, char **);
-static int imgEdgeDetectImgCmd       (ClientData, Tcl_Interp *, int, char **);
 static int imgFillDetectImgCmd       (ClientData, Tcl_Interp *, int, char **);
 
 static int imgDrawPolygonCmd         (ClientData, Tcl_Interp *, int, char **);
@@ -163,7 +153,6 @@ static int imgGrayscaleImgCmd        (ClientData, Tcl_Interp *, int, char **);
 static int imgRecolorImgCmd          (ClientData, Tcl_Interp *, int, char **);
 static int imgBiasImgCmd             (ClientData, Tcl_Interp *, int, char **);
 
-static int imgFilterImgCmd           (ClientData, Tcl_Interp *, int, char **);
 static int imgBlurImgCmd             (ClientData, Tcl_Interp *, int, char **);
 
 static int imgEqualizeCmd            (ClientData, Tcl_Interp *, int, char **);
@@ -249,50 +238,46 @@ static TCL_COMMANDS IMGcommands[] = {
     "convert dynlist to image" },
 
   { "img_info", imgInfoCmd, NULL, "get image info" },
-  { "img_read", imgReadCmd, NULL, "read a raw or targa file" },
+  { "img_read", imgReadCmd, NULL, "read a raw, targa or PNG file" },
   { "img_readraw", imgReadRawCmd, NULL, "read a raw file into dynlist" },
-  { "img_readtarga", imgReadTargaCmd, NULL, "read a targa file into dynlist" },
-  { "img_readTarga", imgReadTargaCmd, NULL, "read a targa file into dynlist" },
-  { "img_loadTarga", imgLoadTargaCmd, NULL, "read a targa file into image" },
-  { "img_writeTarga", imgWriteTargaCmd, NULL, "write an image to a targa file" },
-  { "img_readPNG",  imgReadPNGCmd, NULL, "read a PNG file into dynlist" },
-  { "img_loadPNG",  imgLoadPNGCmd, NULL, "read a PNG file into image" },
+  { "img_readtarga", imgReadPixelsCmd, NULL, "read a targa file into dynlist" },
+  { "img_readTarga", imgReadPixelsCmd, NULL, "read a targa file into dynlist" },
+  { "img_loadTarga", imgLoadPixelsCmd, NULL, "read a targa file into image" },
+  { "img_writeTarga", imgWritePixelsCmd, (ClientData) IMG_TARGA, "write an image to a targa file" },
+  { "img_readPNG",  imgReadPixelsCmd, NULL, "read a PNG file into dynlist" },
+  { "img_loadPNG",  imgLoadPixelsCmd, NULL, "read a PNG file into image" },
   { "img_toPNG",    imgToPNGCmd, NULL, "encode an image into PNG byte array" },
-  { "img_writePNG", imgWritePNGCmd, NULL, "write an image to a PNG file" },
+  { "img_writePNG", imgWritePixelsCmd, (ClientData) IMG_PNG, "write an image to a PNG file" },
   { "img_readraws", imgReadRawFilesCmd, NULL, "read multiple raw files" },
   
   { "img_addHeader", imgAddHeaderCmd, NULL, "add header to raw image" },
 
 
-#if 0
-  { "img_show",      imgShowImgCmd, NULL, "show img using cimg library" },
-#endif
-
-  { "img_resize",    imgResizeImgCmd, NULL, "resize img using cimg library" },
+  { "img_resize",    imgResizeImgCmd, NULL, "resize image (interp 1 nearest, 3 linear)" },
   { "img_rescale",   imgRescaleImgCmd, NULL, "rescale keeping original dims" },
-  { "img_mirrorx",   imgMirrorImgCmd, (ClientData) 'x', "mirror around 'x' img using cimg library" },
-  { "img_mirrory",   imgMirrorImgCmd, (ClientData) 'y', "mirror around 'y' img using cimg library" },
-  { "img_rotate",    imgRotateImgCmd, NULL, "rotate img using cimg library" },
+  { "img_mirrorx",   imgMirrorImgCmd, (ClientData) 'x', "swap left and right" },
+  { "img_mirrory",   imgMirrorImgCmd, (ClientData) 'y', "swap top and bottom" },
+  { "img_rotate",    imgRotateImgCmd, NULL, "rotate image by an angle in degrees (interp 0 nearest, 1 linear)" },
   { "img_grayscale", imgGrayscaleImgCmd, NULL, "convert image to grayscale" },
   { "img_recolor",   imgRecolorImgCmd, NULL, "recolor image by matrix multiplication" },
   { "img_bias",      imgBiasImgCmd, NULL, "bias image pixels" },
 
   { "img_drawFill",   imgDrawFillImgCmd, NULL, "draw filled 2D region starting at position x,y in color fillcolor" },
-  { "img_drawPolygon", imgDrawPolygonCmd, (ClientData) IMPRO_POLY2, 
+  { "img_drawPolygon", imgDrawPolygonCmd, (ClientData) IMG_POLY_SOLID, 
     "draw polygon in color fillcolor" },
-  { "img_drawPolygonFast", imgDrawPolygonCmd, (ClientData) IMPRO_POLY1, 
+  { "img_drawPolygonFast", imgDrawPolygonCmd, (ClientData) IMG_POLY_FILL, 
     "draw polygon in color fillcolor (faster method)" },
-  { "img_fillPolygonOutside", imgDrawPolygonCmd, (ClientData) IMPRO_POLY3,
+  { "img_fillPolygonOutside", imgDrawPolygonCmd, (ClientData) IMG_POLY_AROUND,
     "fill around polygon in color fillcolor" },
   { "img_drawPolygonChannel", imgDrawPolygonChannelCmd, NULL,
     "draw polygon writing only channels selected by mask (1=R 2=G 4=B 8=A)" },
-  { "img_drawPolyline", imgDrawPolylineCmd, NULL, "draw polygon in using patterned color" },
+  { "img_drawPolyline", imgDrawPolylineCmd, NULL, "draw outline of polygon (filled if pattern is 0)" },
 
-  { "img_edgeDetect",imgEdgeDetectImgCmd, NULL, "edge detect img using cimg library" },
-  { "img_fillDoubleDetect",imgFillDetectImgCmd, NULL, "detect doubles using fill from the cimg library" },
+  { "img_edgeDetect", imgRetiredCmd, NULL, "removed in impro 2.0" },
+  { "img_fillDoubleDetect",imgFillDetectImgCmd, NULL, "count separate white regions" },
 
-  { "img_filter", imgFilterImgCmd, NULL, "filter using FFT" },
-  { "img_blur", imgBlurImgCmd, NULL, "blur image" },
+  { "img_filter", imgRetiredCmd, NULL, "removed in impro 2.0" },
+  { "img_blur", imgBlurImgCmd, NULL, "blur image with a gaussian" },
 
   { "img_equalize",     imgEqualizeCmd,        NULL, 
       "use contrast limited adpated histogram equalization on an image" },
@@ -306,20 +291,6 @@ static TCL_COMMANDS IMGcommands[] = {
 
 static int base64decode (char *in, unsigned int inLen, unsigned char *out, unsigned int *outLen); 
 static int base64encode(const void* data_buf, int dataLength, char* result, int resultSize);
-
-/*
- * lodepng fills a process-wide CRC table the first time it needs one, without
- * a lock.  Have that happen here, once, before any thread can read a PNG.
- */
-TCL_DECLARE_MUTEX(crcMutex)
-
-static void initCrcTable(void)
-{
-  unsigned char chunk[12] = { 0 };	/* a chunk with no data */
-  Tcl_MutexLock(&crcMutex);
-  LodePNG_chunk_generate_crc(chunk);
-  Tcl_MutexUnlock(&crcMutex);
-}
 
 /************************************************************************/
 /************************************************************************/
@@ -349,7 +320,7 @@ int Impro_Init(Tcl_Interp *interp)
     return TCL_ERROR;
   }
 
-  if (Tcl_PkgProvide(interp, "impro", "1.4") != TCL_OK) {
+  if (Tcl_PkgProvide(interp, "impro", "2.0") != TCL_OK) {
     return TCL_ERROR;
   }
 
@@ -372,8 +343,6 @@ int Impro_Init(Tcl_Interp *interp)
   Tcl_CreateObjCommand(interp, "img_listfromPNG64", imgImageFromPNGCmd,
 		       (ClientData) IMPRO_FROM_BASE64, NULL);
 
-
-  initCrcTable();
 
   /* loading again into the same interpreter must not lose its images */
   if (!imgState(interp)) {
@@ -447,6 +416,12 @@ static int imgAddImage(Tcl_Interp *interp, IMG_IMAGE *newimage, char *imgname)
   Tcl_HashEntry *entryPtr;
   int newentry;
 
+  if (!newimage) {
+    Tcl_AppendResult(interp, "unable to create image ", imgname,
+		     " (bad size, or out of memory)", (char *) NULL);
+    return TCL_ERROR;
+  }
+
   entryPtr = Tcl_CreateHashEntry(&imgState(interp)->images, imgname, &newentry);
   Tcl_SetHashValue(entryPtr, newimage);
   Tcl_SetResult(interp, imgname, TCL_VOLATILE);
@@ -456,6 +431,14 @@ static int imgAddImage(Tcl_Interp *interp, IMG_IMAGE *newimage, char *imgname)
 /****************************************************************************
  *                            Bound Functions
  ****************************************************************************/
+
+static int imgRetiredCmd (ClientData cd, Tcl_Interp *interp,
+			  int argc, char *argv[])
+{
+  Tcl_AppendResult(interp, argv[0], " was removed in impro 2.0, with the ",
+		   "CImg library that did the work", (char *) NULL);
+  return TCL_ERROR;
+}
 
 static int imgHelpCmd (ClientData cd, Tcl_Interp *interp, 
                       int argc, char *argv[])
@@ -563,10 +546,10 @@ static int imgLoadCmd(ClientData clientData, Tcl_Interp *interp,
 
   /* if Targa or PNG file, call those functions instead */
   if (strstr(argv[1], ".tga") || strstr(argv[1], ".TGA")) {
-    return imgLoadTargaCmd(clientData, interp, argc, argv);
+    return imgLoadPixelsCmd(clientData, interp, argc, argv);
   }
   else if (strstr(argv[1], ".png") || strstr(argv[1], ".PNG")) {
-    return imgLoadPNGCmd(clientData, interp, argc, argv);
+    return imgLoadPixelsCmd(clientData, interp, argc, argv);
   }
 
   /* 
@@ -968,71 +951,12 @@ static int imgEqualizeCmd(ClientData clientData, Tcl_Interp *interp,
   return imgAddImage(interp, newimage, imgname);
 }
 
-#if 0
-static int imgShowImgCmd(ClientData clientData, Tcl_Interp *interp,
-			 int argc, char *argv[])
-{
-  IMG_IMAGE *image;
-  
-  if (argc < 2) {
-    Tcl_AppendResult(interp, "usage: ", argv[0], " image", 
-		     (char *) NULL);
-    return TCL_ERROR;
-  }
-  
-  if (imgFindImg(interp, argv[1], &image) != TCL_OK) return TCL_ERROR;
-  
-  CImg_showImg(image);
-
-  return TCL_OK;
-}
-#endif
-
-#if 0
-static int imgPushCImgCmd(ClientData clientData, Tcl_Interp *interp,
-			 int argc, char *argv[])
-{
-  IMG_IMAGE *image;
-  
-  if (argc < 2) {
-    Tcl_AppendResult(interp, "usage: ", argv[0], " image", 
-		     (char *) NULL);
-    return TCL_ERROR;
-  }
-  
-  if (imgFindImg(interp, argv[1], &image) != TCL_OK) return TCL_ERROR;
-  
-  CImg_pushCImg(image);
-
-  return TCL_OK;
-}
-
-
-static int imgPopCImgCmd(ClientData clientData, Tcl_Interp *interp,
-			 int argc, char *argv[])
-{
-  IMG_IMAGE *image;
-  
-  if (argc < 2) {
-    Tcl_AppendResult(interp, "usage: ", argv[0], " image", 
-		     (char *) NULL);
-    return TCL_ERROR;
-  }
-  
-  if (imgFindImg(interp, argv[1], &image) != TCL_OK) return TCL_ERROR;
-  
-  CImg_popCImg(image);
-
-  return TCL_OK;
-}
-#endif
-
 static int imgResizeImgCmd(ClientData clientData, Tcl_Interp *interp,
 			   int argc, char *argv[])
 {
   IMG_IMAGE *image, *newimage;
   int width, height;
-  int interpolation = 3; /* see CImg doc for interp types - default to linear */
+  int interpolation = 3; /* 1 nearest, 3 linear (the numbers CImg used) */
   char imgname[128] = "";
   
   if (argc < 4) {
@@ -1047,6 +971,12 @@ static int imgResizeImgCmd(ClientData clientData, Tcl_Interp *interp,
 
   if (argc > 4) {
     if (Tcl_GetInt(interp, argv[4], &interpolation) != TCL_OK) return TCL_ERROR;
+    if (interpolation != 1 && interpolation != 3) {
+      Tcl_AppendResult(interp, argv[0],
+		       ": interp must be 1 (nearest) or 3 (linear)",
+		       (char *) NULL);
+      return TCL_ERROR;
+    }
   }
 
   if (argc > 5) strncpy(imgname, argv[5], 127);
@@ -1058,8 +988,8 @@ static int imgResizeImgCmd(ClientData clientData, Tcl_Interp *interp,
     return TCL_ERROR;
   }
   
-  if (!(newimage = CImg_resizeImg(image, width, height, 
-				  interpolation, imgname))) {
+  if (!(newimage = img_resize(image, width, height,
+			      interpolation == 3, imgname))) {
     Tcl_AppendResult(interp, argv[0], ": unable to resize image ", imgname, 
 		     (char *) NULL);
     return TCL_ERROR;
@@ -1080,7 +1010,6 @@ static int imgRescaleImgCmd(ClientData clientData, Tcl_Interp *interp,
 {
   IMG_IMAGE *image, *newimage, *dest;
   int width, height, x, y;
-  int interpolation = 3;	/* default interpolation */
   char imgname[128] = "";
   double prop;
   int recenter = 0;
@@ -1110,7 +1039,7 @@ static int imgRescaleImgCmd(ClientData clientData, Tcl_Interp *interp,
   width = prop*image->width;
   height = prop*image->height;
 
-  if (!(newimage = CImg_resizeImg(image, width, height, interpolation, "temp"))) {
+  if (!(newimage = img_resize(image, width, height, 1, "temp"))) {
     Tcl_AppendResult(interp, argv[0], ": unable to rescaleimage ", 
 		     (char *) NULL);
     return TCL_ERROR;
@@ -1130,18 +1059,28 @@ static int imgRescaleImgCmd(ClientData clientData, Tcl_Interp *interp,
     int x0, y0, x1, y1;
 
     result = img_alphaBB(newimage, &x0, &y0, &x1, &y1, NULL, NULL);
-    cropped = CImg_cropImg(newimage, x0, y0, x1, y1, imgname);
+    if (!result) {		/* no alpha channel: use all of it */
+      x0 = y0 = 0;
+      x1 = newimage->width-1;
+      y1 = newimage->height-1;
+    }
+    cropped = img_crop(newimage, x0, y0, x1, y1, imgname);
     freeimage(newimage);
+    if (!cropped) {
+      Tcl_AppendResult(interp, argv[0], ": unable to crop image", (char *) NULL);
+      freeimage(dest);
+      return TCL_ERROR;
+    }
 
-    x = (dest->width-cropped->width)/2;
-    y = (dest->height-cropped->height)/2;
+    x = ((int) dest->width - (int) cropped->width)/2;
+    y = ((int) dest->height - (int) cropped->height)/2;
     
     blt(dest, cropped, x, y, cropped->width, cropped->height);
     freeimage(cropped);
   }
   else {
-    x = (dest->width-newimage->width)/2;
-    y = (dest->height-newimage->height)/2;
+    x = ((int) dest->width - (int) newimage->width)/2;
+    y = ((int) dest->height - (int) newimage->height)/2;
     blt(dest, newimage, x, y, newimage->width, newimage->height);
     freeimage(newimage);
   }
@@ -1177,8 +1116,8 @@ static int imgMirrorImgCmd(ClientData clientData, Tcl_Interp *interp,
     return TCL_ERROR;
   }
   
-  if (!(newimage = CImg_mirrorImg(image, axis, imgname))) {
-    Tcl_AppendResult(interp, argv[0], ": unable to rotate image ", imgname, 
+  if (!(newimage = img_mirror(image, axis, imgname))) {
+    Tcl_AppendResult(interp, argv[0], ": unable to mirror image ", imgname, 
 		     (char *) NULL);
     return TCL_ERROR;
   }
@@ -1196,11 +1135,11 @@ static int imgRotateImgCmd(ClientData clientData, Tcl_Interp *interp,
 {
   IMG_IMAGE *image, *newimage;
   double angle;
-  int cond = 0;
+  int cond = 0;			/* nearest */
   char imgname[128] = "";
   
   if (argc < 3) {
-    Tcl_AppendResult(interp, "usage: ", argv[0], " image angle [cond=0,1,2] [newname]", 
+    Tcl_AppendResult(interp, "usage: ", argv[0], " image angle [interp=0,1] [newname]", 
 		     (char *) NULL);
     return TCL_ERROR;
   }
@@ -1210,8 +1149,9 @@ static int imgRotateImgCmd(ClientData clientData, Tcl_Interp *interp,
   
   if (argc > 3) {
     if (Tcl_GetInt(interp, argv[3], &cond) != TCL_OK) return TCL_ERROR;
-    if (cond < 0 || cond > 2) {
-      Tcl_AppendResult(interp, argv[0], ": cond must be 0, 1, or 2", 
+    if (cond < 0 || cond > 1) {
+      Tcl_AppendResult(interp, argv[0],
+		       ": interp must be 0 (nearest) or 1 (linear)",
 		       (char *) NULL);
       return TCL_ERROR;
     }
@@ -1226,7 +1166,7 @@ static int imgRotateImgCmd(ClientData clientData, Tcl_Interp *interp,
     return TCL_ERROR;
   }
   
-  if (!(newimage = CImg_rotateImg(image, angle, cond, imgname))) {
+  if (!(newimage = img_rotate(image, angle, cond, imgname))) {
     Tcl_AppendResult(interp, argv[0], ": unable to rotate image ", imgname, 
 		     (char *) NULL);
     return TCL_ERROR;
@@ -1279,7 +1219,7 @@ static int imgDrawFillImgCmd(ClientData clientData, Tcl_Interp *interp,
     return TCL_ERROR;
   }
   
-  if (!(newimage = CImg_drawFillImg(image, x, y, (unsigned char *) fillcolor, 
+  if (!(newimage = img_fillRegion(image, x, y, (unsigned char *) fillcolor, 
 				    imgname))) {
     Tcl_AppendResult(interp, argv[0], ": unable to fill image ", imgname, 
 		     (char *) NULL);
@@ -1348,40 +1288,13 @@ static int imgDrawPolygonCmd (ClientData data, Tcl_Interp *interp,
   xvals = (float *) DYN_LIST_VALS(x);
   yvals = (float *) DYN_LIST_VALS(y);
 
-  switch (op) {
-  case IMPRO_POLY1:
-    if (!(newimage = CImg_drawPolygon(img, DYN_LIST_N(x), xvals, yvals, 
-				      fillcolor, 0, imgname))) {
-      Tcl_AppendResult(interp, argv[0], ": unable to draw polygon ", imgname, 
-		       (char *) NULL);
-      return TCL_ERROR;
-    }
-    break;
-  case IMPRO_POLY2:
-    if (!(newimage = CImg_drawPolygonAlt(img, DYN_LIST_N(x), xvals, yvals, 
-					 fillcolor, 0, imgname))) {
-      Tcl_AppendResult(interp, argv[0], ": unable to draw polygon ", imgname, 
-		       (char *) NULL);
-      return TCL_ERROR;
-    }
-    break;
-  case IMPRO_POLY3:
-    if (!(newimage = CImg_fillPolygonOutside(img, DYN_LIST_N(x), xvals, yvals, 
-					     fillcolor, 0, imgname))) {
-      Tcl_AppendResult(interp, argv[0], ": unable to draw polygon ", imgname, 
-		       (char *) NULL);
-      return TCL_ERROR;
-    }
-    break;
+  if (!(newimage = img_polygon(img, DYN_LIST_N(x), xvals, yvals,
+			       fillcolor, 15, op, imgname))) {
+    Tcl_AppendResult(interp, argv[0], ": unable to draw polygon ", imgname, 
+		     (char *) NULL);
+    return TCL_ERROR;
   }
-  /*
-   * Add to hash table which contains list of open images
-   */
-  if (newimage != img) return imgAddImage(interp, newimage, imgname);
-  else {
-    Tcl_AppendResult(interp, img->name, (char *) NULL);
-    return TCL_OK;
-  }
+  return imgAddImage(interp, newimage, imgname);
 }
 
 /* img_drawPolygonChannel image xs ys r g b a channel_mask
@@ -1451,18 +1364,15 @@ static int imgDrawPolygonChannelCmd(ClientData data, Tcl_Interp *interp,
   xvals = (float *) DYN_LIST_VALS(x);
   yvals = (float *) DYN_LIST_VALS(y);
 
-  if (!(newimage = CImg_drawPolygonChannelMask(img, DYN_LIST_N(x), xvals, yvals,
-					       fillcolor, channel_mask, imgname))) {
+  if (!(newimage = img_polygon(img, DYN_LIST_N(x), xvals, yvals,
+			       fillcolor, channel_mask, IMG_POLY_FILL,
+			       imgname))) {
     Tcl_AppendResult(interp, argv[0], ": unable to draw polygon ", imgname,
 		     (char *) NULL);
     return TCL_ERROR;
   }
 
-  if (newimage != img) return imgAddImage(interp, newimage, imgname);
-  else {
-    Tcl_AppendResult(interp, img->name, (char *) NULL);
-    return TCL_OK;
-  }
+  return imgAddImage(interp, newimage, imgname);
 }
 
 
@@ -1521,8 +1431,10 @@ static int imgDrawPolylineCmd (ClientData data, Tcl_Interp *interp,
   xvals = (float *) DYN_LIST_VALS(x);
   yvals = (float *) DYN_LIST_VALS(y);
 
-  if (!(newimage = CImg_drawPolygon(img, DYN_LIST_N(x), xvals, yvals, 
-				    fillcolor, pattern, imgname))) {
+  if (!(newimage = img_polygon(img, DYN_LIST_N(x), xvals, yvals,
+			       fillcolor, 15,
+			       pattern ? IMG_POLY_LINE : IMG_POLY_FILL,
+			       imgname))) {
     Tcl_AppendResult(interp, argv[0], ": unable to draw polygon ", imgname, 
 		     (char *) NULL);
     return TCL_ERROR;
@@ -1535,89 +1447,30 @@ static int imgDrawPolylineCmd (ClientData data, Tcl_Interp *interp,
 }
 
 
+/*
+ * img_fillDoubleDetect image: the number of separate white regions, so more
+ * than 1 means that the image shows more than one object.  (With CImg this
+ * returned 1 for one region, but for more the number of pixels in the others.)
+ */
 static int imgFillDetectImgCmd(ClientData clientData, Tcl_Interp *interp,
 			       int argc, char *argv[])
 {
   IMG_IMAGE *image;
-  int ret = 0;
-
-  char imgname[128] = "";
+  int n;
 
   if (argc < 2) {
     Tcl_AppendResult(interp, "usage: ", argv[0], " image", 
 		     (char *) NULL);
     return TCL_ERROR;
   }
-  
   if (imgFindImg(interp, argv[1], &image) != TCL_OK) return TCL_ERROR;
-
-  if (imgFindImg(interp, imgname, NULL) == TCL_OK) {
-    Tcl_AppendResult(interp, argv[0], ": image \"", imgname, 
-		     "\" already exists", (char *) NULL);
+  if ((n = img_countWhiteRegions(image)) < 0) {
+    Tcl_AppendResult(interp, argv[0], ": out of memory", (char *) NULL);
     return TCL_ERROR;
   }
-
-  ret = CImg_fillDoubleDetect(image,imgname);
-
-  Tcl_SetObjResult(interp, Tcl_NewIntObj(ret));
-
+  Tcl_SetObjResult(interp, Tcl_NewIntObj(n));
   return TCL_OK;
 }
-
-static int imgEdgeDetectImgCmd(ClientData clientData, Tcl_Interp *interp,
-			       int argc, char *argv[])
-{
-  IMG_IMAGE *image, *newimage;
-  int mode = 1; /* 1 or 2: with/without hysteresis */
-  char imgname[128] = "";
-  
-  /* These should be args */
-  double alpha = 1.0, thresL = 13.53, thresH = 13.58;
-  
-  if (argc < 3) {
-    Tcl_AppendResult(interp, "usage: ", argv[0], " image mode [threshL(13.5) threshH(13.6) newname]", 
-		     (char *) NULL);
-    return TCL_ERROR;
-  }
-  
-  if (imgFindImg(interp, argv[1], &image) != TCL_OK) return TCL_ERROR;
-  if (Tcl_GetInt(interp, argv[2], &mode) != TCL_OK) return TCL_ERROR;
-
-  if (argc > 3) {
-    if (Tcl_GetDouble(interp, argv[3], &thresL) != TCL_OK) return TCL_ERROR;
-  }
-
-  if (argc > 4) {
-    if (Tcl_GetDouble(interp, argv[4], &thresH) != TCL_OK) return TCL_ERROR;
-  }
-
-  if (argc > 5) {
-    strncpy(imgname, argv[5], 127);
-  }
-  else sprintf(imgname, "img%d", imgState(interp)->count++);
-
-  if (imgFindImg(interp, imgname, NULL) == TCL_OK) {
-    Tcl_AppendResult(interp, argv[0], ": image \"", imgname, 
-		     "\" already exists", (char *) NULL);
-    return TCL_ERROR;
-  }
-  
-  if (!(newimage = CImg_edgeDetectImg(image, mode, alpha, thresL, thresH, imgname))) {
-    Tcl_AppendResult(interp, argv[0], ": unable to edge detect image ", imgname, 
-		     (char *) NULL);
-    return TCL_ERROR;
-  }
-  
-  /*
-   * Add to hash table which contains list of open images
-   */
-  return imgAddImage(interp, newimage, imgname);
-
-  return TCL_OK;
-}
-
-
-
 
 static int imgSubsampleCmd(ClientData clientData, Tcl_Interp *interp,
 			   int argc, char *argv[])
@@ -2019,68 +1872,6 @@ static int imgMakeObjCmd (ClientData data, Tcl_Interp *interp,
 }
 
 
-static int imgFilterImgCmd(ClientData clientData, Tcl_Interp *interp,
-			   int argc, char *argv[])
-{
-  IMG_IMAGE *image, *newimage;
-  char imgname[128] = "";
-  
-  /* These should be args */
-  int rmin, rmax;
-  
-  if (argc < 4) {
-    Tcl_AppendResult(interp, "usage: ", argv[0], " image low high", 
-		     (char *) NULL);
-    return TCL_ERROR;
-  }
-  
-  if (imgFindImg(interp, argv[1], &image) != TCL_OK) return TCL_ERROR;
-  if (Tcl_GetInt(interp, argv[2], &rmin) != TCL_OK) return TCL_ERROR;
-  if (Tcl_GetInt(interp, argv[3], &rmax) != TCL_OK) return TCL_ERROR;
-
-
-  if (!(image->width == image->height)) {
-    Tcl_AppendResult(interp, argv[0], ": image \"", argv[1], 
-		     "\" must be square to be filtered", (char *) NULL);
-    return TCL_ERROR;
-  }
-
-
-  if ((image->width != 32) &&
-      (image->width != 64) &&
-      (image->width != 128) &&
-      (image->width != 256) &&
-      (image->width != 512) &&
-      (image->width != 1024) &&
-      (image->width != 2048) &&
-      (image->width != 4096)) {
-    Tcl_AppendResult(interp, argv[0], ": image \"", argv[1], 
-		     "\" must be power of two", (char *) NULL);
-    return TCL_ERROR;
-  }
-  
-  snprintf(imgname, sizeof(imgname), "img%d", imgState(interp)->count++);
-  
-  if (imgFindImg(interp, imgname, NULL) == TCL_OK) {
-    Tcl_AppendResult(interp, argv[0], ": image \"", imgname, 
-		     "\" already exists", (char *) NULL);
-    return TCL_ERROR;
-  }
-  
-  if (!(newimage = CImg_fftImg(image, rmin, rmax, imgname))) {
-    Tcl_AppendResult(interp, argv[0], ": unable to filter image ", imgname, 
-		     (char *) NULL);
-    return TCL_ERROR;
-  }
-  
-  /*
-   * Add to hash table which contains list of open images
-   */
-  return imgAddImage(interp, newimage, imgname);
-}
-
-
-
 static int imgBlurImgCmd(ClientData clientData, Tcl_Interp *interp,
 			   int argc, char *argv[])
 {
@@ -2089,11 +1880,11 @@ static int imgBlurImgCmd(ClientData clientData, Tcl_Interp *interp,
   
   /* These should be args */
   double sigma;
-  int boundary = 1, is_gaussian = 0;
+  int boundary = 1;
   
   if (argc < 3) {
     Tcl_AppendResult(interp, "usage: ", argv[0],
-		     " image sigma [boundary] [is_gaussian]", 
+		     " image sigma [boundary]", 
 		     (char *) NULL);
     return TCL_ERROR;
   }
@@ -2104,8 +1895,11 @@ static int imgBlurImgCmd(ClientData clientData, Tcl_Interp *interp,
   if (argc > 3)
     if (Tcl_GetInt(interp, argv[3], &boundary) != TCL_OK) return TCL_ERROR;
 
-  if (argc > 4)
-    if (Tcl_GetInt(interp, argv[4], &is_gaussian) != TCL_OK) return TCL_ERROR;
+  if (sigma < 0) {
+    Tcl_AppendResult(interp, argv[0], ": sigma must not be negative",
+		     (char *) NULL);
+    return TCL_ERROR;
+  }
   
   sprintf(imgname, "img%d", imgState(interp)->count++);
   
@@ -2115,8 +1909,7 @@ static int imgBlurImgCmd(ClientData clientData, Tcl_Interp *interp,
     return TCL_ERROR;
   }
   
-  if (!(newimage = CImg_blurImg(image, sigma,
-				boundary, is_gaussian, imgname))) {
+  if (!(newimage = img_blur(image, sigma, boundary, imgname))) {
     Tcl_AppendResult(interp, argv[0], ": unable to blur image ", imgname, 
 		     (char *) NULL);
     return TCL_ERROR;
@@ -2807,30 +2600,115 @@ static int imgImageFromListCmd(ClientData clientData, Tcl_Interp *interp,
 
 
 
-/*read the information from the header and store it in the LodePNG_Info. return value is error*/
-static int PNG_GetInfo(const unsigned char* in, size_t inlength, int *w, int *h, int *bitDepth, int *colorType)
+/*
+ * The contents of a file as a byte array object, which the caller has to
+ * release, or NULL with a message in interp.
+ */
+static Tcl_Obj *readFile(Tcl_Interp *interp, char *filename)
 {
-  extern unsigned LodePNG_read32bitInt(const unsigned char* buffer);
+  Tcl_Obj *name = Tcl_NewStringObj(filename, -1), *bytes = NULL;
+  Tcl_Channel channel;
 
-  if(inlength == 0 || in == 0) return -1;
-  if(inlength < 29) return -1;
+  Tcl_IncrRefCount(name);
+  channel = Tcl_FSOpenFileChannel(interp, name, "r", 0);
+  Tcl_DecrRefCount(name);
+  if (!channel) return NULL;
 
-  if(in[0] != 137 || in[1] != 80 || in[2] != 78 || in[3] != 71
-     || in[4] != 13 || in[5] != 10 || in[6] != 26 || in[7] != 10)
-  {
-    return -1;
+  bytes = Tcl_NewObj();
+  Tcl_IncrRefCount(bytes);
+  if (Tcl_SetChannelOption(interp, channel, "-translation", "binary")
+      != TCL_OK || Tcl_ReadChars(channel, bytes, -1, 0) < 0) {
+    Tcl_AppendResult(interp, "error reading \"", filename, "\": ",
+		     Tcl_PosixError(interp), (char *) NULL);
+    Tcl_DecrRefCount(bytes);
+    bytes = NULL;
   }
-  if(in[12] != 'I' || in[13] != 'H' || in[14] != 'D' || in[15] != 'R')
-  {
-    return -1;
-  }
+  Tcl_Close(NULL, channel);
+  return bytes;
+}
 
-  /*read the values given in the header*/
-  if (w) *w = LodePNG_read32bitInt(&in[16]);
-  if (h) *h = LodePNG_read32bitInt(&in[20]);
-  if (bitDepth) *bitDepth = in[24];
-  if (colorType) *colorType = in[25];
-  return 0;
+/* the pixels of a PNG or targa file, to be freed, or NULL with a message */
+static byte *readPixels(Tcl_Interp *interp, char *cmd, char *filename,
+			int *w, int *h, int *d)
+{
+  Tcl_Obj *file = readFile(interp, filename);
+  Tcl_Size n;
+  byte *bytes, *pixels;
+
+  if (!file) return NULL;
+  bytes = Tcl_GetByteArrayFromObj(file, &n);
+  pixels = img_decode(bytes, n, w, h, d);
+  Tcl_DecrRefCount(file);
+  if (!pixels)
+    Tcl_AppendResult(interp, cmd, ": \"", filename,
+		     "\" is not a PNG or targa file that can be read",
+		     (char *) NULL);
+  return pixels;
+}
+
+/*
+ * The image that a write command is given: either one of ours (a single
+ * argument) or a dynlist of chars with its width and height.
+ */
+static int findPixels(Tcl_Interp *interp, char *cmd, int argc, char *argv[],
+		      byte **pixels, int *w, int *h, int *d)
+{
+  IMG_IMAGE *image;
+  DYN_LIST *dl;
+
+  if (argc == 1) {
+    if (imgFindImg(interp, argv[0], &image) != TCL_OK) return TCL_ERROR;
+    *pixels = image->data;
+    *w = image->width;
+    *h = image->height;
+    *d = image->depth;
+    return TCL_OK;
+  }
+  if (tclFindDynList(interp, argv[0], &dl) != TCL_OK) return TCL_ERROR;
+  if (Tcl_GetInt(interp, argv[1], w) != TCL_OK) return TCL_ERROR;
+  if (Tcl_GetInt(interp, argv[2], h) != TCL_OK) return TCL_ERROR;
+  if (DYN_LIST_DATATYPE(dl) != DF_CHAR) {
+    Tcl_AppendResult(interp, cmd, ": pixels must be of type char", NULL);
+    return TCL_ERROR;
+  }
+  *pixels = (byte *) DYN_LIST_VALS(dl);
+  if (*w > 0 && *h > 0)
+    for (*d = 1; *d <= 4; (*d)++)
+      if ((Tcl_WideInt) *w * *h * *d == DYN_LIST_N(dl)) return TCL_OK;
+  Tcl_AppendResult(interp, cmd, ": invalid pixel length", NULL);
+  return TCL_ERROR;
+}
+
+static int writePixels(Tcl_Interp *interp, char *cmd, char *filename,
+		       int format, byte *pixels, int w, int h, int d)
+{
+  Tcl_Obj *name;
+  Tcl_Channel channel;
+  size_t n;
+  byte *bytes = img_encode(format, pixels, w, h, d, &n);
+  int ok;
+
+  if (!bytes) {
+    Tcl_AppendResult(interp, cmd, ": unable to encode image", NULL);
+    return TCL_ERROR;
+  }
+  name = Tcl_NewStringObj(filename, -1);
+  Tcl_IncrRefCount(name);
+  channel = Tcl_FSOpenFileChannel(interp, name, "w", 0666);
+  Tcl_DecrRefCount(name);
+  if (!channel) {
+    free(bytes);
+    return TCL_ERROR;
+  }
+  ok = Tcl_SetChannelOption(interp, channel, "-translation", "binary")
+    == TCL_OK && Tcl_Write(channel, (char *) bytes, n) == (Tcl_Size) n;
+  free(bytes);
+  if (Tcl_Close(ok ? interp : NULL, channel) != TCL_OK || !ok) {
+    Tcl_AppendResult(interp, cmd, ": error writing \"", filename, "\"",
+		     (char *) NULL);
+    return TCL_ERROR;
+  }
+  return TCL_OK;
 }
 
 static int imgImageFromPNGCmd(ClientData cdata, Tcl_Interp * interp, 
@@ -2838,99 +2716,42 @@ static int imgImageFromPNGCmd(ClientData cdata, Tcl_Interp * interp,
 {
   IMG_IMAGE *newimage;
   char imgname[32] = "";
-  unsigned char *pixeldata;	/* returned from decode */
-  unsigned int w, h;
-  int d = 4, size;
-  int colorType;
-  
-  unsigned char *pngdata;
+  byte *pngdata, *decoded = NULL, *pixeldata;
+  char *cmd = Tcl_GetString(objv[0]);
+  int w, h, d, outputType;
   Tcl_Size length;
-  int outputType;
-  int encode64 = 0;
 
   if (objc < 2) {
-    Tcl_WrongNumArgs(interp, 1, objv, "PNGdata [depth]");
+    Tcl_WrongNumArgs(interp, 1, objv, "PNGdata");
     return TCL_ERROR;
   }
-  
 
   /* called tcl proc name specifies output type */
-  if (!strcmp(Tcl_GetString(objv[0]),"img_imgfromPNG")) {
-    outputType =  IMPRO_PNG_TO_IMG;		/* impro img */
-  }
-  else {
-    outputType = IMPRO_PNG_TO_DYNLIST;		/* [dl_llist "w h" pix] */
-  }  
-
-  if (((Tcl_Size) cdata) == IMPRO_FROM_BASE64) 
-    encode64 = 1;
-
-  if (!encode64)
-    pngdata = (unsigned char *) Tcl_GetByteArrayFromObj(objv[1], &length);
+  if (!strncmp(cmd, "img_imgfromPNG", 14))
+    outputType = IMPRO_PNG_TO_IMG;		/* impro img */
   else
-    pngdata = (unsigned char *) Tcl_GetStringFromObj(objv[1], &length);
-  
-  if (!pngdata) {
-    Tcl_AppendResult(interp, "img_imgfromPNG: invalid png data", NULL);
+    outputType = IMPRO_PNG_TO_DYNLIST;		/* [dl_llist "w h" pix] */
+
+  if (((Tcl_Size) cdata) == IMPRO_FROM_BASE64) {
+    unsigned int n;
+    pngdata = (byte *) Tcl_GetStringFromObj(objv[1], &length);
+    n = length;
+    decoded = (byte *) calloc((size_t) length+1, 1);
+    if (!decoded || base64decode((char *) pngdata, length, decoded, &n)) {
+      free(decoded);
+      Tcl_AppendResult(interp, cmd, ": error decoding base64 data", NULL);
+      return TCL_ERROR;
+    }
+    pngdata = decoded;
+    length = n;
+  }
+  else pngdata = Tcl_GetByteArrayFromObj(objv[1], &length);
+
+  pixeldata = pngdata ? img_decode(pngdata, length, &w, &h, &d) : NULL;
+  free(decoded);
+  if (!pixeldata) {
+    Tcl_AppendResult(interp, cmd, ": invalid png data", NULL);
     return TCL_ERROR;
-  }
-
-  /* Get depth info */
-  PNG_GetInfo(pngdata, length, NULL, NULL, NULL, &colorType);
-  switch(colorType)
-    {
-    case 0: d = 1; break; /*grey*/
-    case 2: d = 3; break; /*RGB*/
-    case 3: d = 1; break; /*palette*/
-    case 4: d = 2; break; /*grey + alpha*/
-    case 6: d = 4; break; /*RGBA*/
-    }
-  
-  if (!encode64) {
-    switch (d) {
-    case 4:
-      LodePNG_decode32(&pixeldata, &w, &h, pngdata, length);
-      break;
-    case 3:
-      LodePNG_decode24(&pixeldata, &w, &h, pngdata, length);
-      break;
-    default:
-      Tcl_AppendResult(interp, "img_imgfromPNG: png filetype not supported", NULL);
-      return TCL_ERROR;
-    }
-  }
-  else {
-    unsigned char *decoded_data;
-    unsigned int decoded_length = length;
-    int result;
-
-    decoded_data = calloc(decoded_length, sizeof(char));
-    result = base64decode((char *) pngdata, length, decoded_data, &decoded_length);
-
-    if (result) {
-      free(decoded_data);
-      char resultstr[64];
-      snprintf(resultstr, sizeof(resultstr),
-	       "img_imgfromPNG: error decoding data (%d/%d bytes)", 
-	       (int) length, decoded_length);
-      Tcl_SetResult(interp, resultstr, TCL_VOLATILE);
-      return TCL_ERROR;
-    }
-
-    switch (d) {
-    case 4:
-      LodePNG_decode32(&pixeldata, &w, &h, decoded_data, decoded_length);
-      break;
-    case 3:
-      LodePNG_decode24(&pixeldata, &w, &h, decoded_data, decoded_length);
-      break;
-    default:
-      free(decoded_data);
-      Tcl_AppendResult(interp, "img_imgfromPNG: png filetype not supported", NULL);
-      return TCL_ERROR;
-    }
-
-    free(decoded_data);
   }
 
   if (outputType == IMPRO_PNG_TO_IMG) {
@@ -2999,63 +2820,28 @@ static int imgInfoCmd(ClientData clientData, Tcl_Interp *interp,
     return TCL_ERROR;
   }
   
-  if (strstr(argv[1], ".tga")) {
-    tga_image img;
-    if (tga_read(&img, argv[1]) != TGA_NOERR) {
+  if (strstr(argv[1], ".tga") || strstr(argv[1], ".png")) {
+    Tcl_Obj *file = readFile(interp, argv[1]), *listPtr;
+    Tcl_Size n;
+    byte *bytes;
+    int ok;
+
+    if (!file) return TCL_ERROR;
+    bytes = Tcl_GetByteArrayFromObj(file, &n);
+    ok = img_decodeInfo(bytes, n, &w, &h, &d);
+    Tcl_DecrRefCount(file);
+    if (!ok) {
       Tcl_AppendResult(interp, argv[0],
 		       ": unable to determine dims for \"", argv[1] ,"\"", NULL);
-      return(TCL_ERROR);
+      return TCL_ERROR;
     }
 
-
-    Tcl_Obj *listPtr = Tcl_NewListObj(0, NULL);
-    Tcl_ListObjAppendElement(interp, listPtr, Tcl_NewIntObj(img.width));
-    Tcl_ListObjAppendElement(interp, listPtr, Tcl_NewIntObj(img.height));
-    Tcl_ListObjAppendElement(interp, listPtr, Tcl_NewIntObj(img.pixel_depth/8));
-    Tcl_ListObjAppendElement(interp, listPtr, Tcl_NewIntObj(0));
-    Tcl_SetObjResult(interp, listPtr);
-    
-    tga_free_buffers(&img);
-    return(TCL_OK);
-  }
-
-
-  else if (strstr(argv[1], ".png")) {
-    unsigned char* buffer;
-    size_t buffersize;
-    unsigned error;
-    int bitDepth;
-    int colorType;
-    extern unsigned LodePNG_loadFile(unsigned char** out, size_t* outsize, const char* filename);
-
-    error = LodePNG_loadFile(&buffer, &buffersize, argv[1]);
-    if (error) {
-    errorReturn:
-      Tcl_AppendResult(interp, argv[0],
-		       ": unable to determine dims for \"", argv[1] ,"\"", NULL);
-      return(TCL_ERROR);
-    }
-    
-    error = PNG_GetInfo(buffer, buffersize, &w, &h, &bitDepth, &colorType); 
-    if (error) goto errorReturn;
-    free(buffer);
-    
-    switch(colorType)
-      {
-      case 0: d = 1; /*grey*/
-      case 2: d = 3; /*RGB*/
-      case 3: d = 1; /*palette*/
-      case 4: d = 2; /*grey + alpha*/
-      case 6: d = 4; /*RGBA*/
-      }
-
-    Tcl_Obj *listPtr = Tcl_NewListObj(0, NULL);
+    listPtr = Tcl_NewListObj(0, NULL);
     Tcl_ListObjAppendElement(interp, listPtr, Tcl_NewIntObj(w));
     Tcl_ListObjAppendElement(interp, listPtr, Tcl_NewIntObj(h));
     Tcl_ListObjAppendElement(interp, listPtr, Tcl_NewIntObj(d));
     Tcl_ListObjAppendElement(interp, listPtr, Tcl_NewIntObj(0));
     Tcl_SetObjResult(interp, listPtr);
-  
     return TCL_OK;
   }
 
@@ -3095,10 +2881,10 @@ static int imgReadCmd(ClientData clientData, Tcl_Interp *interp,
   }
 
   if (strstr(argv[1], ".tga")) {
-    return imgReadTargaCmd(clientData, interp, argc, argv);
+    return imgReadPixelsCmd(clientData, interp, argc, argv);
   }
   else if (strstr(argv[1], ".png")) {
-    return imgReadPNGCmd(clientData, interp, argc, argv);
+    return imgReadPixelsCmd(clientData, interp, argc, argv);
   }
   else if (strstr(argv[1], ".raw")) {
     return imgReadRawCmd(clientData, interp, argc, argv);
@@ -3159,213 +2945,39 @@ static int imgReadRawCmd(ClientData clientData, Tcl_Interp *interp,
   return(tclPutList(interp, newlist));
 }
 
-static int imgReadTargaCmd(ClientData clientData, Tcl_Interp *interp,
-			   int argc, char *argv[])
+/* a PNG or targa file into a dynlist, whichever it is */
+static int imgReadPixelsCmd(ClientData clientData, Tcl_Interp *interp,
+			    int argc, char *argv[])
 {
-  DYN_LIST *newlist;
-  int w = 0, h = 0, d = 0;
-  unsigned int size;
-
-  tga_image img;
-
-  if (argc < 2) {
-    Tcl_AppendResult(interp, "usage: ", argv[0], "filename", NULL);
-    return TCL_ERROR;
-  }
-
-  if (tga_read(&img, argv[1]) != TGA_NOERR) {
-    Tcl_AppendResult(interp, argv[0],
-		     ": error loading file \"", argv[1] ,"\"", NULL);
-    return(TCL_ERROR);
-  }
-  
-  d = img.pixel_depth/8;
-  w = img.width;
-  h = img.height;
-  size = d*w*h;
-
-  if (!tga_is_top_to_bottom(&img)) tga_flip_vert(&img);
-  //  if (tga_is_right_to_left(&img)) tga_flip_horiz(&img);
-  tga_swap_red_blue(&img);
-
-  newlist = dfuCreateDynListWithVals(DF_CHAR, size, img.image_data);
-
-  if (img.image_id) free(img.image_id);
-  if (img.color_map_data) free(img.color_map_data);
-
-  return(tclPutList(interp, newlist));
-}
-
-static int imgReadPNGCmd(ClientData clientData, Tcl_Interp *interp,
-			   int argc, char *argv[])
-{
-  unsigned char *pixeldata;	/* returned from decode */
-  unsigned int w, h;
-  int d, size;
-  DYN_LIST *newlist;
-
-  unsigned char* buffer;
-  size_t buffersize;
-  unsigned error;
-  int bitDepth;
-  int colorType;
-  extern unsigned
-    LodePNG_loadFile(unsigned char** out, size_t* outsize,
-		     const char* filename);
-
-  if (argc < 2) {
-    Tcl_AppendResult(interp, "usage: ", argv[0], "filename", NULL);
-    return TCL_ERROR;
-  }
-
-  error = LodePNG_loadFile(&buffer, &buffersize, argv[1]);
-  if (error) {
-  errorReturn:
-    Tcl_AppendResult(interp, argv[0],
-		     ": unable to load file \"", argv[1] ,"\"", NULL);
-    return(TCL_ERROR);
-  }
-  
-  /* Get depth info */
-  PNG_GetInfo(buffer, buffersize, NULL, NULL, &bitDepth, &colorType);
-  switch(colorType)
-    {
-    case 0: d = 1; /*grey*/
-    case 2: d = 3; /*RGB*/
-    case 3: d = 1; /*palette*/
-    case 4: d = 2; /*grey + alpha*/
-    case 6: d = 4; /*RGBA*/
-    }
-  
-
-  if (colorType != 0 && colorType != 2 && colorType != 6)  {
-    Tcl_AppendResult(interp, argv[0],
-		     ": invalid PNG file type \"", argv[1] ,"\"", NULL);
-    return(TCL_ERROR);
-  }
-  
-  error = LodePNG_decode(&pixeldata, &w, &h, buffer,
-			 buffersize, colorType, bitDepth);
-  free(buffer);
-  if (error) {
-    Tcl_AppendResult(interp, argv[0],
-		     ": error reading file \"", argv[1] ,"\"", NULL);
-    return(TCL_ERROR);
-  }
-  
-  size = d*w*h;
-  newlist = dfuCreateDynListWithVals(DF_CHAR, size, pixeldata);
-  return(tclPutList(interp, newlist));
-}
-
-
-static int imgLoadTargaCmd(ClientData clientData, Tcl_Interp *interp,
-			   int argc, char *argv[])
-{
-  IMG_IMAGE *newimage;
-  int w = 0, h = 0, d = 0;
-  unsigned int size;
-  char imgname[32] = "";
-
-  tga_image img;
+  byte *pixels;
+  int w, h, d;
 
   if (argc < 2) {
     Tcl_AppendResult(interp, "usage: ", argv[0], " filename", NULL);
     return TCL_ERROR;
   }
-
-  if (tga_read(&img, argv[1]) != TGA_NOERR) {
-    Tcl_AppendResult(interp, argv[0], ": error loading file \"", argv[1],
-		     "\"", NULL);
-    return(TCL_ERROR);
-  }
-  
-  d = img.pixel_depth/8;
-  w = img.width;
-  h = img.height;
-  size = d*w*h;
-
-  if (!tga_is_top_to_bottom(&img)) tga_flip_vert(&img);
-  tga_swap_red_blue(&img);
-
-  if (img.image_id) free(img.image_id);
-  if (img.color_map_data) free(img.color_map_data);
-
-  sprintf(imgname, "img%d", imgState(interp)->count++);
-  if (!(newimage = initimage_withvals(w, h, d, imgname, img.image_data))) {
-    Tcl_AppendResult(interp, argv[0], ": unable to create image ", imgname, 
-		     (char *) NULL);
-    free(img.image_data);
+  if (!(pixels = readPixels(interp, argv[0], argv[1], &w, &h, &d)))
     return TCL_ERROR;
-  }
-  return imgAddImage(interp, newimage, imgname);
+  return tclPutList(interp, dfuCreateDynListWithVals(DF_CHAR, w*h*d, pixels));
 }
 
-static int imgLoadPNGCmd(ClientData clientData, Tcl_Interp *interp,
-			   int argc, char *argv[])
+/* and into an image */
+static int imgLoadPixelsCmd(ClientData clientData, Tcl_Interp *interp,
+			    int argc, char *argv[])
 {
   IMG_IMAGE *newimage;
   char imgname[32] = "";
-  unsigned char *pixeldata;	/* returned from decode */
-  unsigned int w, h;
-  int d, size;
-  
-  unsigned char* buffer;
-  size_t buffersize;
-  unsigned error;
-  int bitDepth;
-  int colorType;
-  extern unsigned LodePNG_loadFile(unsigned char** out,
-				   size_t* outsize, const char* filename);
-  
+  byte *pixels;
+  int w, h, d;
+
   if (argc < 2) {
     Tcl_AppendResult(interp, "usage: ", argv[0], " filename", NULL);
     return TCL_ERROR;
   }
-  
-  error = LodePNG_loadFile(&buffer, &buffersize, argv[1]);
-  if (error) {
-  errorReturn:
-    Tcl_AppendResult(interp, argv[0],
-		     ": unable to load \"", argv[1] ,"\"", NULL);
-    return(TCL_ERROR);
-  }
-  
-  /* Get depth info */
-  PNG_GetInfo(buffer, buffersize, NULL, NULL, &bitDepth, &colorType);
-  switch(colorType)
-    {
-    case 0: d = 1; break; /*grey*/
-    case 2: d = 3; break; /*RGB*/
-    case 3: d = 1; break; /*palette*/
-    case 4: d = 2; break; /*grey + alpha*/
-    case 6: d = 4; break; /*RGBA*/
-    }
-  
-
-  if (colorType != 0 && colorType != 2 && colorType != 6)  {
-    Tcl_AppendResult(interp, argv[0],
-		     ": invalid PNG file type \"", argv[1] ,"\"", NULL);
-    return(TCL_ERROR);
-  }
-  
-  error = LodePNG_decode(&pixeldata, &w, &h, buffer, buffersize, colorType, bitDepth);
-  free(buffer);
-  if (error) {
-    Tcl_AppendResult(interp, argv[0], ": error loading file \"", argv[1],
-		     "\"", NULL);
-    return(TCL_ERROR);
-  }
-  
-  size = d*w*h;
-
-  sprintf(imgname, "img%d", imgState(interp)->count++);
-  if (!(newimage = initimage_withvals(w, h, d, imgname, pixeldata))) {
-    Tcl_AppendResult(interp, argv[0], ": unable to create image ", imgname, 
-		     (char *) NULL);
-    free(pixeldata);
+  if (!(pixels = readPixels(interp, argv[0], argv[1], &w, &h, &d)))
     return TCL_ERROR;
-  }
+  sprintf(imgname, "img%d", imgState(interp)->count++);
+  if (!(newimage = initimage_withvals(w, h, d, imgname, pixels))) free(pixels);
   return imgAddImage(interp, newimage, imgname);
 }
 
@@ -3373,7 +2985,8 @@ static int imgPremultiplyAlphaCmd(ClientData clientData, Tcl_Interp *interp,
 				  int argc, char *argv[])
 {
   IMG_IMAGE *image;
-  int i, j, n, a, r, g, b;
+  int i, j, n, r, g, b;
+  float a;
 
   if (argc < 5) {
     Tcl_AppendResult(interp, "usage: ",
@@ -3394,12 +3007,12 @@ static int imgPremultiplyAlphaCmd(ClientData clientData, Tcl_Interp *interp,
 
   n = image->width*image->height;
   for (i = 0, j = 0; i < n; i++) {
-    a = image->data[j+3]/255.;
-    image->data[j] = (char) ((r*(1-a))+a*image->data[j]);
+    a = image->data[j+3]/255.f;
+    image->data[j] = (byte) (r*(1-a) + a*image->data[j] + .5f);
     j++;
-    image->data[j] = (char) ((g*(1-a))+a*image->data[j]);
+    image->data[j] = (byte) (g*(1-a) + a*image->data[j] + .5f);
     j++;
-    image->data[j] = (char) ((b*(1-a))+a*image->data[j]);
+    image->data[j] = (byte) (b*(1-a) + a*image->data[j] + .5f);
     j+=2;			/* skip alpha... */
   }
   
@@ -3453,7 +3066,7 @@ static int imgAddAlphaCmd(ClientData clientData, Tcl_Interp *interp,
   int i, j, k = 0, m, n;
   char imgname[32] = "";
 
-  if (argc < 2) {
+  if (argc < 3) {
     Tcl_AppendResult(interp, "usage: ",
 		     argv[0], " src alpha", NULL);
     return TCL_ERROR;
@@ -3493,7 +3106,7 @@ static int imgAddAlphaCmd(ClientData clientData, Tcl_Interp *interp,
     }
     if (alphaimage->depth == 4) {
       for (i = 0, j = 3; i < n; i++, j+=4) {
-	rgbimage->data[j] = alphaimage->data[j];
+	newimage->data[j] = alphaimage->data[j];
       }
     }
   }
@@ -3571,199 +3184,43 @@ static int imgAlphaBBCmd(ClientData clientData, Tcl_Interp *interp,
 }
 
 
-static int imgWriteTargaCmd(ClientData clientData, Tcl_Interp *interp,
-			    int argc, char *argv[])
+/* img_writePNG and img_writeTarga, with the format as client data */
+static int imgWritePixelsCmd(ClientData clientData, Tcl_Interp *interp,
+			     int argc, char *argv[])
 {
-  IMG_IMAGE *image;
-  int w = 0, h = 0;
-  DYN_LIST *dl;
+  byte *pixels;
+  int w, h, d;
 
   if (argc != 5 && argc != 3) {
-    Tcl_SetResult(interp,
-		  "usage: img_writeTarga {image filename | pixels w h filename}",
-		  TCL_STATIC);
+    Tcl_AppendResult(interp, "usage: ", argv[0],
+		     " {image filename | pixels w h filename}", NULL);
     return TCL_ERROR;
   }
-  
-  if (argc == 3) {
-    if (imgFindImg(interp, argv[1], &image) != TCL_OK) return TCL_ERROR;
-    
-    switch(image->depth) {
-    case 1:
-      tga_write_mono_rle(argv[2], image->data, image->width, image->height);
-      return TCL_OK;
-      break;
-    case 3:
-      tga_write_rgb_rle(argv[2], image->data, image->width, image->height, 24);
-      return TCL_OK;
-      break;
-    case 4:
-      tga_write_rgb_rle(argv[2], image->data, image->width, image->height, 32);
-      return TCL_OK;
-      break;
-    }
-  }
-
-  else {
-    if (tclFindDynList(interp, argv[1], &dl) != TCL_OK) return TCL_ERROR;
-    if (Tcl_GetInt(interp, argv[2], &w) != TCL_OK) return TCL_ERROR;
-    if (Tcl_GetInt(interp, argv[3], &h) != TCL_OK) return TCL_ERROR;
-    
-    if (DYN_LIST_DATATYPE(dl) != DF_CHAR) {
-      Tcl_AppendResult(interp, argv[0], ": pixels must be of type char", NULL);
-      return TCL_ERROR;
-    }
-    if (w*h == DYN_LIST_N(dl)) {
-      tga_write_mono_rle(argv[4], (unsigned char *) DYN_LIST_VALS(dl),
-			 w, h);
-      return TCL_OK;
-    }
-    if (w*h*3 == DYN_LIST_N(dl)) {
-      tga_write_rgb_rle(argv[4], (unsigned char *) DYN_LIST_VALS(dl),
-			w, h, 24);
-      return TCL_OK;
-    }
-    if (w*h*4 == DYN_LIST_N(dl)) {
-      tga_write_rgb_rle(argv[4], (unsigned char *) DYN_LIST_VALS(dl),
-			w, h, 32);
-      return TCL_OK;
-    }
-  }
-
-  Tcl_AppendResult(interp, argv[0], ": invalid pixel length", NULL);
-  return TCL_ERROR;
-}
-
-static int imgWritePNGCmd(ClientData clientData, Tcl_Interp *interp,
-			    int argc, char *argv[])
-{
-  IMG_IMAGE *image;
-  int w = 0, h = 0;
-  DYN_LIST *dl;
-
-  if (argc != 5 && argc != 3) {
-    Tcl_SetResult(interp,
-		  "usage: img_writePNG {image filename | pixels w h filename}",
-		  TCL_STATIC);
-    return TCL_ERROR;
-  }
-
-  if (argc == 3) {
-    if (imgFindImg(interp, argv[1], &image) != TCL_OK) return TCL_ERROR;
-    switch(image->depth) {
-    case 1:
-      LodePNG_encode_file(argv[2], image->data, image->width, image->height,
-			  0, 8);
-      return TCL_OK;
-      break;
-    case 3:
-      LodePNG_encode_file(argv[2], image->data, image->width, image->height,
-			  2, 8);
-      return TCL_OK;
-      break;
-    case 4:
-      LodePNG_encode_file(argv[2], image->data, image->width, image->height,
-			  6, 8);
-      return TCL_OK;
-      break;
-    }
-  }
-
-  else {
-    if (tclFindDynList(interp, argv[1], &dl) != TCL_OK) return TCL_ERROR;
-    if (Tcl_GetInt(interp, argv[2], &w) != TCL_OK) return TCL_ERROR;
-    if (Tcl_GetInt(interp, argv[3], &h) != TCL_OK) return TCL_ERROR;
-    
-    if (DYN_LIST_DATATYPE(dl) != DF_CHAR) {
-      Tcl_AppendResult(interp, argv[0], ": pixels must be of type char", NULL);
-      return TCL_ERROR;
-    }
-    if (w*h == DYN_LIST_N(dl)) {
-      LodePNG_encode_file(argv[4], (unsigned char *) DYN_LIST_VALS(dl), w, h,
-			  0, 8);
-      return TCL_OK;
-    }
-    if (w*h*3 == DYN_LIST_N(dl)) {
-      LodePNG_encode_file(argv[4], (unsigned char *) DYN_LIST_VALS(dl), w, h,
-			  2, 8);
-      return TCL_OK;
-    }
-    if (w*h*4 == DYN_LIST_N(dl)) {
-      LodePNG_encode_file(argv[4], (unsigned char *) DYN_LIST_VALS(dl), w, h,
-			  6, 8);
-      return TCL_OK;
-    }
-  }
-
-  Tcl_AppendResult(interp, argv[0], ": invalid pixel length", NULL);
-  return TCL_ERROR;
+  if (findPixels(interp, argv[0], argc-2, argv+1, &pixels, &w, &h, &d)
+      != TCL_OK) return TCL_ERROR;
+  return writePixels(interp, argv[0], argv[argc-1], (int) (Tcl_Size) clientData,
+		     pixels, w, h, d);
 }
 
 static int imgToPNGCmd(ClientData clientData, Tcl_Interp *interp,
 			    int argc, char *argv[])
 {
-  IMG_IMAGE *image;
-  int w = 0, h = 0;
-  DYN_LIST *dl;
-  unsigned char *encoded = NULL;
-  size_t encoded_size;
-  
+  byte *pixels, *encoded;
+  int w, h, d;
+  size_t n;
+
   if (argc != 4 && argc != 2) {
-    Tcl_SetResult(interp,
-		  "usage: img_toPNG {image filename | pixels w h filename}",
-		  TCL_STATIC);
+    Tcl_AppendResult(interp, "usage: ", argv[0], " {image | pixels w h}", NULL);
     return TCL_ERROR;
   }
-
-  if (argc == 2) {
-    if (imgFindImg(interp, argv[1], &image) != TCL_OK) return TCL_ERROR;
-    switch(image->depth) {
-    case 1:
-      LodePNG_encode(&encoded, &encoded_size, image->data, image->width, image->height,
-		     0, 8);
-      break;
-    case 3:
-      LodePNG_encode(&encoded, &encoded_size, image->data, image->width, image->height,
-		     2, 8);
-      break;
-    case 4:
-      LodePNG_encode(&encoded, &encoded_size, image->data, image->width, image->height,
-		     6, 8);
-      break;
-    default:
-      Tcl_AppendResult(interp, argv[0], ": invalid image", NULL);
-      return TCL_ERROR;
-      break;
-    }
+  if (findPixels(interp, argv[0], argc-1, argv+1, &pixels, &w, &h, &d)
+      != TCL_OK) return TCL_ERROR;
+  if (!(encoded = img_encode(IMG_PNG, pixels, w, h, d, &n))) {
+    Tcl_AppendResult(interp, argv[0], ": unable to encode image", NULL);
+    return TCL_ERROR;
   }
-
-  else {
-    if (tclFindDynList(interp, argv[1], &dl) != TCL_OK) return TCL_ERROR;
-    if (Tcl_GetInt(interp, argv[2], &w) != TCL_OK) return TCL_ERROR;
-    if (Tcl_GetInt(interp, argv[3], &h) != TCL_OK) return TCL_ERROR;
-    
-    if (DYN_LIST_DATATYPE(dl) != DF_CHAR) {
-      Tcl_AppendResult(interp, argv[0], ": pixels must be of type char", NULL);
-      return TCL_ERROR;
-    }
-    if (w*h == DYN_LIST_N(dl)) {
-      LodePNG_encode(&encoded, &encoded_size, (unsigned char *) DYN_LIST_VALS(dl), w, h,
-		     0, 8);
-    }
-    if (w*h*3 == DYN_LIST_N(dl)) {
-      LodePNG_encode(&encoded, &encoded_size, (unsigned char *) DYN_LIST_VALS(dl), w, h,
-			  2, 8);
-    }
-    if (w*h*4 == DYN_LIST_N(dl)) {
-      LodePNG_encode(&encoded, &encoded_size, (unsigned char *) DYN_LIST_VALS(dl), w, h,
-			  6, 8);
-    }
-    if (!encoded) {
-      Tcl_AppendResult(interp, argv[0], ": invalid image", NULL);
-      return TCL_ERROR;
-    }
-  }
-  Tcl_SetObjResult(interp, Tcl_NewByteArrayObj(encoded, encoded_size));
+  Tcl_SetObjResult(interp, Tcl_NewByteArrayObj(encoded, n));
+  free(encoded);
   return TCL_OK;
 }
 
