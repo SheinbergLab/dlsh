@@ -660,6 +660,7 @@ OFF emits a sidecar dlsh-runtime.zip so the binary signs cleanly" ON)
         test_mp_sim_kinematics
         test_dg_concat
         test_dg_names
+        test_dg_view       # its windows part SKIPs without Tktable
         test_leak_dl_foreach
         test_reduction_accuracy
         test_wide_types

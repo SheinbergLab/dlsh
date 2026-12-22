@@ -8,263 +8,213 @@ if { ![catch {package present Tk}] } {
     package require Tktable
 }
 
+# How the viewer works
+#
+# Tktable asks for the text of a cell when it draws it (-command), so opening
+# a window costs the same for ten rows as for a million. Nothing is copied
+# into a Tcl array.
+#
+# Each window owns a private copy of the data it shows, made when it opens and
+# freed when it closes. Changing or deleting the group afterwards does not
+# change the window.
+#
+# All cell text comes from cellText. The viewer is read-only; a version that
+# allowed editing would write through the same column table (cols), then have
+# to decide when the copy goes back to the original group.
+
 namespace eval groupview {
 
-    variable groups
-    set count 0
+    variable count 0
     set runstate 0
-    
-    # This procedure opens a table-based window for group viewing.
-    proc viewGroup { group {openflag 0} { parent "" } } {
 
-	# When a group is opened for viewing, a new toplevel is 
-	# created (named after a combination of the groupname and
-	# the count). The group's name is also placed in the array
-	# of groupnames under this key. A global variable named after
-	# the count is declared for entry purposes.
+    # Per window, indexed by the table widget's path:
+    variable own		;# what to free on close: {dg name} or {dl list}
+    variable names		;# column titles
+    variable cols		;# per column: {list-reference length is-nested}
+    variable groups		;# windows showing a group -> name of that group
+    array set own {}
+    array set names {}
+    array set cols {}
+    array set groups {}
+
+    # Record the columns a table shows. refs are dynlist references, such as
+    # group0:rt, that stay valid for as long as the window is open.
+    proc setColumns { table titles refs } {
+	variable names
+	variable cols
+	set names($table) $titles
+	set cols($table) {}
+	foreach ref $refs {
+	    lappend cols($table) [list $ref [dl_length $ref] \
+		    [string equal [dl_datatype $ref] list]]
+	}
+    }
+
+    # Text of one cell; row 0 is the title row. Cells below the end of a
+    # short column are empty. A nested list shows as its type and length.
+    proc cellText { table row col } {
+	variable names
+	variable cols
+	if {$row == 0} { return [lindex $names($table) $col] }
+	lassign [lindex $cols($table) $col] ref length nested
+	incr row -1
+	if {$ref eq "" || $row >= $length} { return "" }
+	if {$nested} {
+	    return "[dl_datatype $ref:$row] ([dl_length $ref:$row])"
+	}
+	return [dl_get $ref $row]
+    }
+
+    # What Tktable calls. It must not raise an error: Tktable answers one by
+    # turning -command off for good, which would leave the table blank.
+    proc cellCommand { table row col } {
+	if {[catch { cellText $table $row $col } text]} { return "" }
+	return $text
+    }
+
+    # Create the table, its scrollbars and the entry line below it in window t.
+    proc makeTable { t color anchor } {
+	set table [table $t.table -width 0 -height 0 -yscrollcommand \
+		[list $t.vs set ] -xscrollcommand [list $t.hs set ] \
+		-roworigin 0 -colorigin 0 -colstretchmode none -titlerows 1 \
+		-state disabled -cursor arrow -borderwidth 2 -pady 1 \
+		-colwidth 15 -cache 0 -usecommand 1 \
+		-command [list ::groupview::cellCommand $t.table %r %c] \
+		-selectmode extended \
+		-selecttype cell \
+		-rowseparator \n -colseparator \t  \
+		-browsecommand [list ::groupview::updateEntry $t.table $t.text %S]]
+	scrollbar $t.vs -orient vertical -command [list $table yview ] 
+	scrollbar $t.hs -orient horizontal -command [list $table xview ]
+	label $t.text -background $color -relief sunken -justify left \
+		-anchor $anchor
 	
-	set groupkey dgview
-	append groupkey $::groupview::count
-	set ::groupview::groups($groupkey) $group
+	grid $table $t.vs -sticky news 
+	grid $t.text -sticky news -columnspan 2
+	grid $t.hs -sticky ew -columnspan 2
+	grid columnconfig $t 0 -weight 1
+	grid rowconfig $t 0 -weight 1    
+
+	bind $table <Destroy> [list ::groupview::cleanUp $table]
+	bind $table <Double-1> [list ::groupview::openListMouse $table %x %y]
+	bind $table <Return> [list ::groupview::openListKeys $table]
+	return $table
+    }
+
+    # This procedure opens a table-based window for group viewing. With
+    # openflag set the viewer takes the group over instead of copying it, and
+    # deletes it when the window closes.
+    proc viewGroup { group {openflag 0} { parent "" } } {
+	variable count
+	variable own
+	variable groups
+
 	if { $parent == "" } {
-	    set t [toplevel .$groupkey]
+	    set t [toplevel .dgview$count]
 	} else {
 	    set t $parent
 	}
+	incr count
 
-	global ::groupview::count
-
-	# Next, the associated widgets are created, as well as the
-	# array to contain the group data.
-
-	set table [table $t.table -width 0 -height 0 -yscrollcommand \
-		[list $t.vs set ] -xscrollcommand [list $t.hs set ] \
-		-roworigin 0 -colorigin 0 -colstretchmode none -titlerows 1 \
-		-state disabled -cursor arrow -borderwidth 2 -pady 1 \
-		-colwidth 15 -variable ::groupview::$groupkey \
-		-selectmode extended \
-		-selecttype cell \
-		-rowseparator \n -colseparator \t  \
-		-browsecommand [list ::groupview::updateEntry $t.table $t.text %S]]
-	scrollbar $t.vs -orient vertical -command [list $table yview ] 
-	scrollbar $t.hs -orient horizontal -command [list $table xview ]
-
-	label $t.text -background orange -relief sunken -justify left \
-		-anchor sw 
-	
-	grid $table $t.vs -sticky news 
-	grid $t.text -sticky news -columnspan 2
-	grid $t.hs -sticky ew -columnspan 2
-	grid columnconfig $t 0 -weight 1
-	grid rowconfig $t 0 -weight 1    
-
+	set table [makeTable $t orange sw]
 	if { [winfo toplevel $t] == $t } {
 	    wm title $t "Dynamic Group Viewer: $group"   
 	}
-
-	# Now bindings are added to give the viewer some functionality,
-	# as well as to allow it to clean up after itself.
-
 	bind $table <Button-2> \
 	    "switch_selection_mode $table;
              event generate $table <Button-1> -button 1 -state %s -x %x -y %y"
-
-	bind $table <Destroy> [list ::groupview::cleanUpAfterGroup \
-		$groupkey $openflag ]
-
-	bind $table <Double-1> [list ::groupview::openListMouse $table %x %y \
-		$group ]
-
 	bind $table <Double-3> [list ::groupview::openFile ]
 
-	bind $table <Return> [list ::groupview::openListKeys $table $group ]
+	if { $openflag } { set data $group } else { set data [dg_copy $group] }
+	set own($table) [list dg $data]
+	set groups($table) $group
 
-	# Finally, the group's data is filled into the array.
-
-	upvar #0 ::groupview::$groupkey array 
-
-	dl_local nodenames [dg_listnames $group]
+	set titles [dg_tclListnames $data]
+	set refs {}
 	set maxlength 0
-	for {set i 0} {$i < [dl_length $nodenames]} {incr i} {
-	    set listname [dl_get $nodenames $i]	
-	    if {[dl_length $group:$listname] > $maxlength} {
-		set maxlength [dl_length $group:$listname]
-	    }
+	foreach name $titles {
+	    lappend refs $data:$name
+	    set maxlength [expr {max($maxlength, [dl_length $data:$name])}]
 	}
-	if {$maxlength == 0} {
-	    $table configure -rows 5 -cols 3
-	} else {
-	    $table configure -rows [expr $maxlength + 1] \
-		    -cols [dl_length $nodenames]
-	}
-	for {set i 0} {$i < [dl_length $nodenames]} {incr i} {
-	    set listname [dl_get $nodenames $i]
-	    set array(0,$i) $listname
-	    for {set j 0} {$j < [dl_length $group:$listname]} {incr j} {
-		if {[string match [dl_datatype $group:$listname] list]} {
-		    set array([expr $j+1],$i) \
-			    "[dl_datatype $group:$listname:$j]\
-			    ([dl_length $group:$listname:$j])" 
-		} else {
-		    set array([expr $j+1],$i) [dl_get $group:$listname $j]
-		}
-	    }
-	}
+	setColumns $table $titles $refs
 
-	incr ::groupview::count
+	if {$maxlength == 0} {
+	    $table configure -rows 5 -cols [expr {max(3, [llength $titles])}]
+	} else {
+	    $table configure -rows [expr {$maxlength + 1}] \
+		    -cols [llength $titles]
+	}
 	return $t
     }
 
-    # This procedure opens a table-based window for list viewing.
-    proc viewList { list } {
+    # This procedure opens a table-based window for list viewing. title is
+    # what to call the list, which may be a sublist of a window's own copy.
+    proc viewList { list {title ""} } {
+	variable count
+	variable own
 
-	# When a list is opened for viewing, a new toplevel is 
-	# created (named after a combination of the listname and
-	# the count). The count is also incremented
-	
-	set listkey dlview
-	append listkey $::groupview::count
-	set t [toplevel .$listkey]
+	if {$title eq ""} { set title $list }
+	set data [dl_copy $list]
 
-	# Next, the associated widgets are created, as well as the
-	# array to contain the list data.
+	set t [toplevel .dlview$count]
+	incr count
+	set table [makeTable $t lightgray w]
+	wm title $t "Dynamic List Viewer: $title"   
 
-	set table [table $t.table -width 0 -height 0 -yscrollcommand \
-		[list $t.vs set ] -xscrollcommand [list $t.hs set ] \
-		-roworigin 0 -colorigin 0 -colstretchmode none -titlerows 1 \
-		-state disabled -cursor arrow -borderwidth 2 -pady 1 \
-		-colwidth 15 -variable ::groupview::$listkey \
-		-selectmode extended \
-		-selecttype cell \
-		-rowseparator \n -colseparator \t  \
-		-browsecommand [list ::groupview::updateEntry $t.table $t.text %S]]
-	scrollbar $t.vs -orient vertical -command [list $table yview ] 
-	scrollbar $t.hs -orient horizontal -command [list $table xview ]
-	label $t.text -background lightgray -relief sunken -justify left \
-		-anchor w
-	
-	grid $table $t.vs -sticky news 
-	grid $t.text -sticky news -columnspan 2
-	grid $t.hs -sticky ew -columnspan 2
-	grid columnconfig $t 0 -weight 1
-	grid rowconfig $t 0 -weight 1    
-	
-	wm title .$listkey "Dynamic List Viewer: $list"   
-
-	# Now bindings are added to give the viewer some functionality,
-	# as well as to allow it to clean up after itself.
-
-	bind $t.table <Destroy> [list ::groupview::cleanUpAfterList $listkey ]
-
-	bind $table <Double-1> [list ::groupview::openListMouse $table %x %y ]
-
-	bind $table <Return> [list ::groupview::openListKeys $table ]
-
-
-	# Finally, the group's data is filled into the array. 
-	# The count is also incremented.
-
-	upvar #0 ::groupview::$listkey array 
-
-	set maxlength [dl_length $list]
-	$table configure -rows [expr $maxlength + 1] -cols 1
-
-	set array(0,0) $list
-
-	if {[string match [dl_datatype $list] list]} {
-	    # Label each row with the SUBLIST's type, as the group view does;
-	    # this used to print the parent's type, so every row said "list".
-	    for {set j 0} {$j < $maxlength} {incr j} {
-		set array([expr $j+1],0)  "[dl_datatype $list:$j] \
-			([dl_length $list:$j])"
-	    }
-	} else {
-	    for {set j 0} {$j < $maxlength} {incr j} {
-		set array([expr $j+1],0) [dl_get $list $j]
-	    }
-	}
-
-	incr ::groupview::count
-
+	set own($table) [list dl $data]
+	setColumns $table [list $title] [list $data]
+	$table configure -rows [expr {[dl_length $data] + 1}] -cols 1
+	return $t
     }
         
-    # This procedure frees the memory associated with the appropriate
-    # table's array just as it is destroyed. The group is also deleted
-    # if it was opened by this program (the openflag is set).
-    proc cleanUpAfterGroup { groupkey openflag } {
-	upvar #0 ::groupview::$groupkey array1
-	upvar #0 ::groupview::groups array2
-	foreach cell [array names array1] {
-	    unset array1($cell)
-	}
-	
-	if { $openflag } {
-	    set group $array2($groupkey) 
-	    dg_delete $group
-	}
-	
-	unset array1
-	unset array2($groupkey) 
+    # This procedure frees a window's copy of the data as it is destroyed.
+    proc cleanUp { table } {
+	variable own
+	variable names
+	variable cols
+	variable groups
+	variable runstate
 
-	if {[llength [array names array2]] == 0} {
-	    if {$::groupview::runstate} {
-		exit
-	    }
-	}
-	
-    }
-
-    # This procedure frees the memory associated with the appropriate
-    # table's array just as it is destroyed. This is almost identical 
-    # to the above procedure, but is called to clean up after list
-    # viewers.
-    proc cleanUpAfterList { listkey } {
-	upvar #0 ::groupview::$listkey array
-	foreach cell [array names array] {
-	    unset array($cell)
-	}
-	unset array
-    }
-
-    # This procedure determines which list the user has seleceted to 
-    # view, and calls viewList upon it.
-    proc openListMouse { w x y {group ""} } {	
-	set xcor [$w index @$x,$y col]
-	set xcor [$w get 0,$xcor]
-	set ycor [expr [$w index @$x,$y row] - 1]
-
-	if {[string match $group ""]} {
-	    if {[string match [dl_datatype $xcor] list]} {
-		::groupview::viewList $xcor:$ycor 
-	    }	
+	if {![info exists own($table)]} { return }
+	lassign $own($table) type data
+	unset -nocomplain names($table) cols($table)
+	if {$type eq "dg"} {
+	    if {[dg_exists $data]} { dg_delete $data }
 	} else {
-	    if {[dg_exists $group]} {
-		if {[string match [dl_datatype $group:$xcor] list]} {
-		    ::groupview::viewList $group:$xcor:$ycor 
-		}	
-	    }
+	    if {[dl_exists $data]} { dl_delete $data }
+	}
+	unset own($table)
+
+	if {[info exists groups($table)]} {
+	    unset groups($table)
+	    if {[array size groups] == 0 && $runstate} { exit }
 	}
     }
 
-    # This procedure determines which list the user has seleceted to 
-    # view, and calls viewList upon it.
-    proc openListKeys { w {group ""} } {	
-	set cords [$w curselection]
-	set xcor [$w index $cords col]
-	set xcor [$w get 0,$xcor]
-	set ycor [expr [$w index $cords row] - 1]
-	
-	if {[string match $group ""]} {
-	    if {[string match [dl_datatype $xcor] list]} {
-		::groupview::viewList $xcor:$ycor 
-	    }	
-	} else {
-	    if {[dg_exists $group]} {
-		if {[string match [dl_datatype $group:$xcor] list]} {
-		    ::groupview::viewList $group:$xcor:$ycor 
-		}	
-	    }
-	}
+    # Open the nested list shown in a cell in a window of its own. Does
+    # nothing for the title row, an empty cell or a cell holding a value.
+    proc openCell { table row col } {
+	variable names
+	variable cols
+	variable groups
+	lassign [lindex $cols($table) $col] ref length nested
+	incr row -1
+	if {$ref eq "" || !$nested || $row < 0 || $row >= $length} { return }
+	set title [lindex $names($table) $col]:$row
+	if {[info exists groups($table)]} { set title $groups($table):$title }
+	viewList $ref:$row $title
+    }
+
+    # These two procedures determine which list the user has selected to
+    # view, by double click or by keyboard, and open it.
+    proc openListMouse { w x y } {	
+	openCell $w [$w index @$x,$y row] [$w index @$x,$y col]
+    }
+
+    proc openListKeys { w } {	
+	set cell [lindex [$w curselection] 0]
+	if {$cell eq ""} { return }
+	openCell $w [$w index $cell row] [$w index $cell col]
     }
 
     # This procedure is used to keep the viewers' entries up to date.
@@ -277,7 +227,7 @@ namespace eval groupview {
     proc openFile { } {
 	set filename [tk_getOpenFile -filetype {{"Dynamic Groups" {".dgz"}}}]
 	if {$filename != ""} {
-	    ::groupview::viewGroup [dg_read $filename]
+	    ::groupview::viewGroup [dg_read $filename] 1
 	}
     }
     proc getRow { g } {
@@ -306,7 +256,7 @@ proc dg_view { g { parent "" } } {
 proc dl_view { l } { 
     if {![dl_exists $l]} { error "dynlist $l does not exist" }
     set g [dl_to_dg $l]
-    set w [::groupview::viewGroup $g]
+    set w [::groupview::viewGroup $g 1]	;# g is a temporary; the viewer frees it
     return $w
 }
 
