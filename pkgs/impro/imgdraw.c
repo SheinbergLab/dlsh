@@ -197,7 +197,7 @@ IMG_IMAGE *img_recolor(IMG_IMAGE *src, float *m, int msize, char *name)
     memcpy(dest->data, src->data, npix*src->depth);
   }
   else if (src->depth == 3) {
-    static float m9[9];	    /* 3x3 to use for computation */
+    float m9[9];	    /* 3x3 to use for computation */
 
     if (msize != 9 && msize != 16) return NULL;
     if (msize == 9) memcpy(m9, m, 9*sizeof(float));
@@ -215,7 +215,7 @@ IMG_IMAGE *img_recolor(IMG_IMAGE *src, float *m, int msize, char *name)
     }
   }
   else if (src->depth == 4) {
-    static float m16[9];	    /* 4x4 to use for computation */
+    float m16[16];	    /* 4x4 to use for computation */
     if (msize != 16 && msize != 9) return NULL;
     if (msize == 16) memcpy(m16, m, 16*sizeof(float));
     else {			/* turn 3x3 to 4x4 */

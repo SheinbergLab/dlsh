@@ -52,10 +52,39 @@
 #include "cimg_funcs.h"
 
 /*
- * Local tables for holding imgs
+ * The images belong to the interpreter that made them: dserv runs several
+ * interpreters, on several threads, in one process.  Each interpreter keeps
+ * its own table (by name) and counter (for img0, img1, ...) as assoc data.
  */
-static Tcl_HashTable imgTable;
-static int imgCount = 0;		/* increasing count of images  */
+#define IMG_ASSOC_KEY "impro"
+
+typedef struct {
+  Tcl_HashTable images;		/* name -> IMG_IMAGE *         */
+  int count;			/* increasing count of images  */
+} IMG_STATE;
+
+static IMG_STATE *imgState(Tcl_Interp *interp)
+{
+  return (IMG_STATE *) Tcl_GetAssocData(interp, IMG_ASSOC_KEY, NULL);
+}
+
+/* the interpreter is going away, so free its images */
+static void imgDeleteState(ClientData data, Tcl_Interp *interp)
+{
+  IMG_STATE *state = (IMG_STATE *) data;
+  Tcl_HashEntry *entryPtr;
+  Tcl_HashSearch search;
+
+  for (entryPtr = Tcl_FirstHashEntry(&state->images, &search);
+       entryPtr != NULL;
+       entryPtr = Tcl_NextHashEntry(&search)) {
+    IMG_IMAGE *image = (IMG_IMAGE *) Tcl_GetHashValue(entryPtr);
+    if (image) freeimage(image);
+  }
+  Tcl_DeleteHashTable(&state->images);
+  free(state);
+}
+
 extern DYN_LIST *imageMakeDynList(IMG_IMAGE *image);
 
 enum IMPRO_POLYDRAW    { IMPRO_POLY1, IMPRO_POLY2, IMPRO_POLY3 };
@@ -278,6 +307,20 @@ static TCL_COMMANDS IMGcommands[] = {
 static int base64decode (char *in, unsigned int inLen, unsigned char *out, unsigned int *outLen); 
 static int base64encode(const void* data_buf, int dataLength, char* result, int resultSize);
 
+/*
+ * lodepng fills a process-wide CRC table the first time it needs one, without
+ * a lock.  Have that happen here, once, before any thread can read a PNG.
+ */
+TCL_DECLARE_MUTEX(crcMutex)
+
+static void initCrcTable(void)
+{
+  unsigned char chunk[12] = { 0 };	/* a chunk with no data */
+  Tcl_MutexLock(&crcMutex);
+  LodePNG_chunk_generate_crc(chunk);
+  Tcl_MutexUnlock(&crcMutex);
+}
+
 /************************************************************************/
 /************************************************************************/
 /*                            Impro_Init                                */
@@ -330,7 +373,14 @@ int Impro_Init(Tcl_Interp *interp)
 		       (ClientData) IMPRO_FROM_BASE64, NULL);
 
 
-  Tcl_InitHashTable(&imgTable, TCL_STRING_KEYS);
+  initCrcTable();
+
+  /* loading again into the same interpreter must not lose its images */
+  if (!imgState(interp)) {
+    IMG_STATE *state = (IMG_STATE *) calloc(1, sizeof(IMG_STATE));
+    Tcl_InitHashTable(&state->images, TCL_STRING_KEYS);
+    Tcl_SetAssocData(interp, IMG_ASSOC_KEY, imgDeleteState, state);
+  }
   
   return TCL_OK;
 }
@@ -374,7 +424,7 @@ static int imgFindImg(Tcl_Interp *interp, char *name, IMG_IMAGE **img)
   IMG_IMAGE *image;
   Tcl_HashEntry *entryPtr;
 
-  if ((entryPtr = Tcl_FindHashEntry(&imgTable, name))) {
+  if ((entryPtr = Tcl_FindHashEntry(&imgState(interp)->images, name))) {
     image = Tcl_GetHashValue(entryPtr);
     if (!image) {
       Tcl_SetResult(interp, "bad image ptr in hash table", TCL_STATIC);
@@ -397,9 +447,9 @@ static int imgAddImage(Tcl_Interp *interp, IMG_IMAGE *newimage, char *imgname)
   Tcl_HashEntry *entryPtr;
   int newentry;
 
-  entryPtr = Tcl_CreateHashEntry(&imgTable, imgname, &newentry);
+  entryPtr = Tcl_CreateHashEntry(&imgState(interp)->images, imgname, &newentry);
   Tcl_SetHashValue(entryPtr, newimage);
-  Tcl_SetResult(interp, imgname, TCL_STATIC);
+  Tcl_SetResult(interp, imgname, TCL_VOLATILE);
   return TCL_OK;
 }
 
@@ -426,7 +476,7 @@ static int imgCreateCmd(ClientData clientData, Tcl_Interp *interp,
   int width = 256, height = 256, depth = 1;
   int i, j;
   IMG_IMAGE *newimage;
-  static char imgname[128];
+  char imgname[128] = "";
 
   /* This is a nasty command parsing loop, looking for option pairs */
   for (i = 1; i < argc; i++) {
@@ -474,7 +524,7 @@ static int imgCreateCmd(ClientData clientData, Tcl_Interp *interp,
   }
   
   if (argc > 1) strncpy(imgname, argv[1], 127);
-  else sprintf(imgname, "img%d", imgCount++);
+  else sprintf(imgname, "img%d", imgState(interp)->count++);
   
   if (imgFindImg(interp, imgname, NULL) == TCL_OK) {
     Tcl_AppendResult(interp, argv[0], ": image \"", imgname, 
@@ -501,7 +551,7 @@ static int imgLoadCmd(ClientData clientData, Tcl_Interp *interp,
   int d, header_bytes;
   int i, j;
   IMG_IMAGE *newimage;
-  static char imgname[128], filename[128];
+  char imgname[128] = "", filename[128] = "";
   int size;
   FILE *infp;
   unsigned char *pixels;
@@ -563,7 +613,7 @@ static int imgLoadCmd(ClientData clientData, Tcl_Interp *interp,
   else strncpy(filename, argv[1], 127);
 
   if (argc > 2) strncpy(imgname, argv[2], 127);
-  else sprintf(imgname, "img%d", imgCount++);
+  else sprintf(imgname, "img%d", imgState(interp)->count++);
 
 
   if (!raw_getImageDims(argv[1], &width, &height, &d, &header_bytes)) {
@@ -607,7 +657,7 @@ static int imgCopyCmd(ClientData clientData, Tcl_Interp *interp,
 		      int argc, char *argv[])
 {
   IMG_IMAGE *newimage, *image;
-  static char imgname[128];
+  char imgname[128] = "";
 
   if (argc < 2) {
     Tcl_AppendResult(interp, "usage: ", argv[0], " image [newname]", 
@@ -620,7 +670,7 @@ static int imgCopyCmd(ClientData clientData, Tcl_Interp *interp,
   if (argc > 2) {
     strncpy(imgname, argv[2], 127);
   }
-  else sprintf(imgname, "img%d", imgCount++);
+  else sprintf(imgname, "img%d", imgState(interp)->count++);
 
   if (imgFindImg(interp, imgname, NULL) == TCL_OK) {
     Tcl_AppendResult(interp, argv[0], ": image \"", imgname, 
@@ -645,7 +695,7 @@ static int imgGrayscaleImgCmd(ClientData clientData, Tcl_Interp *interp,
 			      int argc, char *argv[])
 {
   IMG_IMAGE *image, *newimage;
-  static char imgname[128];
+  char imgname[128] = "";
   
   if (argc < 2) {
     Tcl_AppendResult(interp, "usage: ", argv[0], " image [newname]", 
@@ -655,7 +705,7 @@ static int imgGrayscaleImgCmd(ClientData clientData, Tcl_Interp *interp,
   
   if (imgFindImg(interp, argv[1], &image) != TCL_OK) return TCL_ERROR;
   if (argc > 2) strncpy(imgname, argv[2], 127);
-  else sprintf(imgname, "img%d", imgCount++);
+  else sprintf(imgname, "img%d", imgState(interp)->count++);
   
   if (imgFindImg(interp, imgname, NULL) == TCL_OK) {
     Tcl_AppendResult(interp, argv[0], ": image \"", imgname, 
@@ -683,7 +733,7 @@ static int imgRecolorImgCmd(ClientData clientData, Tcl_Interp *interp,
 {
   IMG_IMAGE *image, *newimage;
   DYN_LIST *colormatrix;
-  static char imgname[128];
+  char imgname[128] = "";
   
   if (argc < 3) {
     Tcl_AppendResult(interp, "usage: ", argv[0], " image matrix [newname]", 
@@ -699,7 +749,7 @@ static int imgRecolorImgCmd(ClientData clientData, Tcl_Interp *interp,
   }
   
   if (argc > 3) strncpy(imgname, argv[3], 127);
-  else sprintf(imgname, "img%d", imgCount++);
+  else sprintf(imgname, "img%d", imgState(interp)->count++);
   
   if (imgFindImg(interp, imgname, NULL) == TCL_OK) {
     Tcl_AppendResult(interp, argv[0], ": image \"", imgname, 
@@ -728,7 +778,7 @@ static int imgBiasImgCmd(ClientData clientData, Tcl_Interp *interp,
 {
   IMG_IMAGE *image, *newimage;
   DYN_LIST *bias;
-  static char imgname[128];
+  char imgname[128] = "";
   
   if (argc < 3) {
     Tcl_AppendResult(interp, "usage: ", argv[0], " image biasvals [newname]", 
@@ -744,7 +794,7 @@ static int imgBiasImgCmd(ClientData clientData, Tcl_Interp *interp,
   }
   
   if (argc > 3) strncpy(imgname, argv[3], 127);
-  else sprintf(imgname, "img%d", imgCount++);
+  else sprintf(imgname, "img%d", imgState(interp)->count++);
   
   if (imgFindImg(interp, imgname, NULL) == TCL_OK) {
     Tcl_AppendResult(interp, argv[0], ": image \"", imgname, 
@@ -773,7 +823,7 @@ static int imgEqualizeCmd(ClientData clientData, Tcl_Interp *interp,
 			  int argc, char *argv[])
 {
   IMG_IMAGE *newimage, *image;
-  static char imgname[128];
+  char imgname[128] = "";
   int i, npix;
   unsigned char *graypix;
   unsigned char *s, *d;		/* source/destination data pointers */
@@ -797,7 +847,7 @@ static int imgEqualizeCmd(ClientData clientData, Tcl_Interp *interp,
   if (argc > 8) {
     strncpy(imgname, argv[8], 127);
   }
-  else sprintf(imgname, "img%d", imgCount++);
+  else sprintf(imgname, "img%d", imgState(interp)->count++);
 
   if (argc > 2) 
     if (Tcl_GetInt(interp, argv[2], &min_override) != TCL_OK) return TCL_ERROR;
@@ -868,7 +918,7 @@ static int imgEqualizeCmd(ClientData clientData, Tcl_Interp *interp,
   if (max_override >= 0 && max_override < 256) max = max_override;
 
   /* Now call CLAHE to equalize */
-  if (CLAHE(graypix, newimage->width, newimage->height, 
+  if (CLAHE(graypix, image->width, image->height, 
 	    min, max,
 	    nrX, nrY, nrBins, clipLimit) < 0) {
 
@@ -983,7 +1033,7 @@ static int imgResizeImgCmd(ClientData clientData, Tcl_Interp *interp,
   IMG_IMAGE *image, *newimage;
   int width, height;
   int interpolation = 3; /* see CImg doc for interp types - default to linear */
-  static char imgname[128];
+  char imgname[128] = "";
   
   if (argc < 4) {
     Tcl_AppendResult(interp, "usage: ", argv[0], " image w h [interp] [newname]", 
@@ -1000,7 +1050,7 @@ static int imgResizeImgCmd(ClientData clientData, Tcl_Interp *interp,
   }
 
   if (argc > 5) strncpy(imgname, argv[5], 127);
-  else sprintf(imgname, "img%d", imgCount++);
+  else sprintf(imgname, "img%d", imgState(interp)->count++);
 
   if (imgFindImg(interp, imgname, NULL) == TCL_OK) {
     Tcl_AppendResult(interp, argv[0], ": image \"", imgname, 
@@ -1031,7 +1081,7 @@ static int imgRescaleImgCmd(ClientData clientData, Tcl_Interp *interp,
   IMG_IMAGE *image, *newimage, *dest;
   int width, height, x, y;
   int interpolation = 3;	/* default interpolation */
-  static char imgname[128];
+  char imgname[128] = "";
   double prop;
   int recenter = 0;
   
@@ -1049,7 +1099,7 @@ static int imgRescaleImgCmd(ClientData clientData, Tcl_Interp *interp,
     prop = -prop;
   }
   if (argc > 3) strncpy(imgname, argv[3], 127);
-  else sprintf(imgname, "img%d", imgCount++);
+  else sprintf(imgname, "img%d", imgState(interp)->count++);
 
   if (imgFindImg(interp, imgname, NULL) == TCL_OK) {
     Tcl_AppendResult(interp, argv[0], ": image \"", imgname, 
@@ -1109,7 +1159,7 @@ static int imgMirrorImgCmd(ClientData clientData, Tcl_Interp *interp,
 {
   char axis = (Tcl_Size) clientData;
   IMG_IMAGE *image, *newimage;
-  static char imgname[128];
+  char imgname[128] = "";
   
   if (argc < 2) {
     Tcl_AppendResult(interp, "usage: ", argv[0], " image [newname]", 
@@ -1119,7 +1169,7 @@ static int imgMirrorImgCmd(ClientData clientData, Tcl_Interp *interp,
   
   if (imgFindImg(interp, argv[1], &image) != TCL_OK) return TCL_ERROR;
   if (argc > 2) strncpy(imgname, argv[2], 127);
-  else sprintf(imgname, "img%d", imgCount++);
+  else sprintf(imgname, "img%d", imgState(interp)->count++);
 
   if (imgFindImg(interp, imgname, NULL) == TCL_OK) {
     Tcl_AppendResult(interp, argv[0], ": image \"", imgname, 
@@ -1147,7 +1197,7 @@ static int imgRotateImgCmd(ClientData clientData, Tcl_Interp *interp,
   IMG_IMAGE *image, *newimage;
   double angle;
   int cond = 0;
-  static char imgname[128];
+  char imgname[128] = "";
   
   if (argc < 3) {
     Tcl_AppendResult(interp, "usage: ", argv[0], " image angle [cond=0,1,2] [newname]", 
@@ -1168,7 +1218,7 @@ static int imgRotateImgCmd(ClientData clientData, Tcl_Interp *interp,
   }
 
   if (argc > 4) strncpy(imgname, argv[4], 127);
-  else sprintf(imgname, "img%d", imgCount++);
+  else sprintf(imgname, "img%d", imgState(interp)->count++);
 
   if (imgFindImg(interp, imgname, NULL) == TCL_OK) {
     Tcl_AppendResult(interp, argv[0], ": image \"", imgname, 
@@ -1197,7 +1247,7 @@ static int imgDrawFillImgCmd(ClientData clientData, Tcl_Interp *interp,
   IMG_IMAGE *image, *newimage;
   int r, g, b, a = 255, x, y;
   unsigned char fillcolor[4];
-  static char imgname[128];
+  char imgname[128] = "";
   
   if (argc < 7) {
     Tcl_AppendResult(interp, "usage: ", argv[0], " image x y r g b [alpha]", 
@@ -1221,7 +1271,7 @@ static int imgDrawFillImgCmd(ClientData clientData, Tcl_Interp *interp,
   }
   fillcolor[3] = a;
 
-  sprintf(imgname, "img%d", imgCount++);
+  sprintf(imgname, "img%d", imgState(interp)->count++);
 
   if (imgFindImg(interp, imgname, NULL) == TCL_OK) {
     Tcl_AppendResult(interp, argv[0], ": image \"", imgname, 
@@ -1250,7 +1300,7 @@ static int imgDrawPolygonCmd (ClientData data, Tcl_Interp *interp,
   IMG_IMAGE *img, *newimage;
   DYN_LIST *x, *y;
   float *xvals, *yvals;
-  static char imgname[32];
+  char imgname[32] = "";
   int r, g, b, a = 255;
   unsigned char fillcolor[4];
   int op = (Tcl_Size) data;
@@ -1263,7 +1313,7 @@ static int imgDrawPolygonCmd (ClientData data, Tcl_Interp *interp,
   }
    
   if (imgFindImg(interp, argv[1], &img) != TCL_OK) return TCL_ERROR;
-  sprintf(imgname, "img%d", imgCount++);
+  sprintf(imgname, "img%d", imgState(interp)->count++);
 
   if (tclFindDynList(interp, argv[2], &x) != TCL_OK) return TCL_ERROR;
   if (tclFindDynList(interp, argv[3], &y) != TCL_OK) return TCL_ERROR;
@@ -1350,7 +1400,7 @@ static int imgDrawPolygonChannelCmd(ClientData data, Tcl_Interp *interp,
   IMG_IMAGE *img, *newimage;
   DYN_LIST *x, *y;
   float *xvals, *yvals;
-  static char imgname[32];
+  char imgname[32] = "";
   int r, g, b, a;
   int channel_mask;
   unsigned char fillcolor[4];
@@ -1363,7 +1413,7 @@ static int imgDrawPolygonChannelCmd(ClientData data, Tcl_Interp *interp,
   }
 
   if (imgFindImg(interp, argv[1], &img) != TCL_OK) return TCL_ERROR;
-  sprintf(imgname, "img%d", imgCount++);
+  sprintf(imgname, "img%d", imgState(interp)->count++);
 
   if (tclFindDynList(interp, argv[2], &x) != TCL_OK) return TCL_ERROR;
   if (tclFindDynList(interp, argv[3], &y) != TCL_OK) return TCL_ERROR;
@@ -1422,7 +1472,7 @@ static int imgDrawPolylineCmd (ClientData data, Tcl_Interp *interp,
   IMG_IMAGE *img, *newimage;
   DYN_LIST *x, *y;
   float *xvals, *yvals;
-  static char imgname[32];
+  char imgname[32] = "";
   int r, g, b, a = 255;
   int pattern;
   unsigned char fillcolor[4];
@@ -1434,7 +1484,7 @@ static int imgDrawPolylineCmd (ClientData data, Tcl_Interp *interp,
   }
    
   if (imgFindImg(interp, argv[1], &img) != TCL_OK) return TCL_ERROR;
-  sprintf(imgname, "img%d", imgCount++);
+  sprintf(imgname, "img%d", imgState(interp)->count++);
 
   if (tclFindDynList(interp, argv[2], &x) != TCL_OK) return TCL_ERROR;
   if (tclFindDynList(interp, argv[3], &y) != TCL_OK) return TCL_ERROR;
@@ -1491,7 +1541,7 @@ static int imgFillDetectImgCmd(ClientData clientData, Tcl_Interp *interp,
   IMG_IMAGE *image;
   int ret = 0;
 
-  static char imgname[128];
+  char imgname[128] = "";
 
   if (argc < 2) {
     Tcl_AppendResult(interp, "usage: ", argv[0], " image", 
@@ -1519,7 +1569,7 @@ static int imgEdgeDetectImgCmd(ClientData clientData, Tcl_Interp *interp,
 {
   IMG_IMAGE *image, *newimage;
   int mode = 1; /* 1 or 2: with/without hysteresis */
-  static char imgname[128];
+  char imgname[128] = "";
   
   /* These should be args */
   double alpha = 1.0, thresL = 13.53, thresH = 13.58;
@@ -1542,9 +1592,9 @@ static int imgEdgeDetectImgCmd(ClientData clientData, Tcl_Interp *interp,
   }
 
   if (argc > 5) {
-    strncpy(imgname, argv[3], 127);
+    strncpy(imgname, argv[5], 127);
   }
-  else sprintf(imgname, "img%d", imgCount++);
+  else sprintf(imgname, "img%d", imgState(interp)->count++);
 
   if (imgFindImg(interp, imgname, NULL) == TCL_OK) {
     Tcl_AppendResult(interp, argv[0], ": image \"", imgname, 
@@ -1573,7 +1623,7 @@ static int imgSubsampleCmd(ClientData clientData, Tcl_Interp *interp,
 			   int argc, char *argv[])
 {
   IMG_IMAGE *newimage, *image;
-  static char imgname[128];
+  char imgname[128] = "";
   int subsample = 2;
   
   if (argc < 3) {
@@ -1586,7 +1636,7 @@ static int imgSubsampleCmd(ClientData clientData, Tcl_Interp *interp,
   if (Tcl_GetInt(interp, argv[2], &subsample) != TCL_OK) return TCL_ERROR;
 
   if (argc > 3) strncpy(imgname, argv[3], 127);
-  else sprintf(imgname, "img%d", imgCount++);
+  else sprintf(imgname, "img%d", imgState(interp)->count++);
 
   if (imgFindImg(interp, imgname, NULL) == TCL_OK) {
     Tcl_AppendResult(interp, argv[0], ": image \"", imgname, 
@@ -1611,7 +1661,7 @@ static int imgBlendCmd(ClientData clientData, Tcl_Interp *interp,
 		       int argc, char *argv[])
 {
   IMG_IMAGE *newimage, *i1, *i2, *alpha;
-  static char imgname[128];
+  char imgname[128] = "";
 
   if (argc < 4) {
     Tcl_AppendResult(interp, "usage: ", argv[0], " i1 i2 alpha [newname]", 
@@ -1624,7 +1674,7 @@ static int imgBlendCmd(ClientData clientData, Tcl_Interp *interp,
   if (imgFindImg(interp, argv[3], &alpha) != TCL_OK) return TCL_ERROR;
   
   if (argc > 4) strncpy(imgname, argv[4], 127);
-  else sprintf(imgname, "img%d", imgCount++);
+  else sprintf(imgname, "img%d", imgState(interp)->count++);
 
   if (imgFindImg(interp, imgname, NULL) == TCL_OK) {
     Tcl_AppendResult(interp, argv[0], ": image \"", imgname, 
@@ -1651,7 +1701,7 @@ static int imgMixCmd(ClientData clientData, Tcl_Interp *interp,
 {
   IMG_IMAGE *newimage, *i1, *i2;
   double mixprop;
-  static char imgname[128];
+  char imgname[128] = "";
 
   if (argc < 4) {
     Tcl_AppendResult(interp, "usage: ", argv[0], " i1 i2 mixprop", 
@@ -1664,7 +1714,7 @@ static int imgMixCmd(ClientData clientData, Tcl_Interp *interp,
   if (Tcl_GetDouble(interp, argv[3], &mixprop) != TCL_OK) return TCL_ERROR;
 
   if (argc > 4) strncpy(imgname, argv[4], 127);
-  else sprintf(imgname, "img%d", imgCount++);
+  else sprintf(imgname, "img%d", imgState(interp)->count++);
 
   if (imgFindImg(interp, imgname, NULL) == TCL_OK) {
     Tcl_AppendResult(interp, argv[0], ": image \"", imgname, 
@@ -1688,15 +1738,16 @@ static int imgMixCmd(ClientData clientData, Tcl_Interp *interp,
 static int imgDirCmd (ClientData data, Tcl_Interp *interp,
 		      int argc, char *argv[])
 {
+  Tcl_HashTable *images = &imgState(interp)->images;
   Tcl_HashEntry *entryPtr;
   Tcl_HashSearch searchEntry;
   Tcl_DString dirList;
   Tcl_DStringInit(&dirList);
-  entryPtr = Tcl_FirstHashEntry(&imgTable, &searchEntry);
+  entryPtr = Tcl_FirstHashEntry(images, &searchEntry);
   if (entryPtr) {
-    Tcl_DStringAppendElement(&dirList, Tcl_GetHashKey(&imgTable, entryPtr));
+    Tcl_DStringAppendElement(&dirList, Tcl_GetHashKey(images, entryPtr));
     while ((entryPtr = Tcl_NextHashEntry(&searchEntry))) {
-      Tcl_DStringAppendElement(&dirList, Tcl_GetHashKey(&imgTable, entryPtr));
+      Tcl_DStringAppendElement(&dirList, Tcl_GetHashKey(images, entryPtr));
     }
   }
   Tcl_DStringResult(interp, &dirList);
@@ -1706,6 +1757,7 @@ static int imgDirCmd (ClientData data, Tcl_Interp *interp,
 static int imgDeleteCmd (ClientData data, Tcl_Interp *interp,
 			 int argc, char *argv[])
 {
+  Tcl_HashTable *images = &imgState(interp)->images;
   IMG_IMAGE *image;
   Tcl_HashEntry *entryPtr;
   int i;
@@ -1716,7 +1768,7 @@ static int imgDeleteCmd (ClientData data, Tcl_Interp *interp,
   }
   
   for (i = 1; i < argc; i++) {
-    if ((entryPtr = Tcl_FindHashEntry(&imgTable, argv[i]))) {
+    if ((entryPtr = Tcl_FindHashEntry(images, argv[i]))) {
       if ((image = Tcl_GetHashValue(entryPtr))) 
 	freeimage(image);
       Tcl_DeleteHashEntry(entryPtr);
@@ -1728,13 +1780,13 @@ static int imgDeleteCmd (ClientData data, Tcl_Interp *interp,
      */
     else if (!strcasecmp(argv[i],"ALL")) {
       Tcl_HashSearch search;
-      for (entryPtr = Tcl_FirstHashEntry(&imgTable, &search);
+      for (entryPtr = Tcl_FirstHashEntry(images, &search);
 	   entryPtr != NULL;
 	   entryPtr = Tcl_NextHashEntry(&search)) {
-	Tcl_VarEval(interp, argv[0], " ", Tcl_GetHashKey(&imgTable, entryPtr),
+	Tcl_VarEval(interp, argv[0], " ", Tcl_GetHashKey(images, entryPtr),
 		    (char *) NULL);
       }
-      imgCount = 0;
+      imgState(interp)->count = 0;
     }
     else {
       Tcl_AppendResult(interp, argv[0], ": image \"", argv[i], 
@@ -1971,7 +2023,7 @@ static int imgFilterImgCmd(ClientData clientData, Tcl_Interp *interp,
 			   int argc, char *argv[])
 {
   IMG_IMAGE *image, *newimage;
-  static char imgname[128];
+  char imgname[128] = "";
   
   /* These should be args */
   int rmin, rmax;
@@ -2007,7 +2059,7 @@ static int imgFilterImgCmd(ClientData clientData, Tcl_Interp *interp,
     return TCL_ERROR;
   }
   
-  snprintf(imgname, sizeof(imgname), "img%d", imgCount++);
+  snprintf(imgname, sizeof(imgname), "img%d", imgState(interp)->count++);
   
   if (imgFindImg(interp, imgname, NULL) == TCL_OK) {
     Tcl_AppendResult(interp, argv[0], ": image \"", imgname, 
@@ -2033,7 +2085,7 @@ static int imgBlurImgCmd(ClientData clientData, Tcl_Interp *interp,
 			   int argc, char *argv[])
 {
   IMG_IMAGE *image, *newimage;
-  static char imgname[128];
+  char imgname[128] = "";
   
   /* These should be args */
   double sigma;
@@ -2055,7 +2107,7 @@ static int imgBlurImgCmd(ClientData clientData, Tcl_Interp *interp,
   if (argc > 4)
     if (Tcl_GetInt(interp, argv[4], &is_gaussian) != TCL_OK) return TCL_ERROR;
   
-  sprintf(imgname, "img%d", imgCount++);
+  sprintf(imgname, "img%d", imgState(interp)->count++);
   
   if (imgFindImg(interp, imgname, NULL) == TCL_OK) {
     Tcl_AppendResult(interp, argv[0], ": image \"", imgname, 
@@ -2403,7 +2455,7 @@ static int imgComposeElementsCmd (ClientData data, Tcl_Interp *interp,
   DYN_LIST *x, *y, *wl, *hl, *element, **elists;
   int cx, cy, dx, dy;
   int *xvals, *yvals, *widths, *heights, *evals;
-  static char imgname[32];
+  char imgname[32] = "";
     
   if (argc < 6) {
     Tcl_AppendResult(interp, "usage: ", argv[0], " image x y element dx dy",
@@ -2470,7 +2522,7 @@ static int imgComposeElementsCmd (ClientData data, Tcl_Interp *interp,
     
     writemask(img, cx, cy, evals, dx, dy);
   }
-  Tcl_SetResult(interp, imgname, TCL_STATIC);
+  Tcl_SetResult(interp, imgname, TCL_VOLATILE);
   return TCL_OK;
 }
 
@@ -2708,7 +2760,7 @@ static int imgImageFromListCmd(ClientData clientData, Tcl_Interp *interp,
 {
   int nbytes;
   IMG_IMAGE *newimage;
-  static char imgname[128];
+  char imgname[128] = "";
   unsigned char *imagedata, *pixels;
   int w = 0, h = 0, d = 0;
   
@@ -2718,7 +2770,7 @@ static int imgImageFromListCmd(ClientData clientData, Tcl_Interp *interp,
     return TCL_ERROR;
   }
 
-  sprintf(imgname, "img%d", imgCount++);
+  sprintf(imgname, "img%d", imgState(interp)->count++);
   if (imgFindImg(interp, imgname, NULL) == TCL_OK) {
     Tcl_AppendResult(interp, argv[0], ": image \"", imgname, 
 		     "\" already exists", (char *) NULL);
@@ -2785,7 +2837,7 @@ static int imgImageFromPNGCmd(ClientData cdata, Tcl_Interp * interp,
 			      int objc, Tcl_Obj * const objv[])
 {
   IMG_IMAGE *newimage;
-  static char imgname[32];
+  char imgname[32] = "";
   unsigned char *pixeldata;	/* returned from decode */
   unsigned int w, h;
   int d = 4, size;
@@ -2882,7 +2934,7 @@ static int imgImageFromPNGCmd(ClientData cdata, Tcl_Interp * interp,
   }
 
   if (outputType == IMPRO_PNG_TO_IMG) {
-    sprintf(imgname, "img%d", imgCount++);
+    sprintf(imgname, "img%d", imgState(interp)->count++);
     if (!(newimage = initimage_withvals(w, h, d, imgname, pixeldata))) {
       Tcl_AppendResult(interp, Tcl_GetString(objv[0]), ": unable to create image ", imgname, 
 		       (char *) NULL);
@@ -3213,7 +3265,7 @@ static int imgLoadTargaCmd(ClientData clientData, Tcl_Interp *interp,
   IMG_IMAGE *newimage;
   int w = 0, h = 0, d = 0;
   unsigned int size;
-  static char imgname[32];
+  char imgname[32] = "";
 
   tga_image img;
 
@@ -3239,7 +3291,7 @@ static int imgLoadTargaCmd(ClientData clientData, Tcl_Interp *interp,
   if (img.image_id) free(img.image_id);
   if (img.color_map_data) free(img.color_map_data);
 
-  sprintf(imgname, "img%d", imgCount++);
+  sprintf(imgname, "img%d", imgState(interp)->count++);
   if (!(newimage = initimage_withvals(w, h, d, imgname, img.image_data))) {
     Tcl_AppendResult(interp, argv[0], ": unable to create image ", imgname, 
 		     (char *) NULL);
@@ -3253,7 +3305,7 @@ static int imgLoadPNGCmd(ClientData clientData, Tcl_Interp *interp,
 			   int argc, char *argv[])
 {
   IMG_IMAGE *newimage;
-  static char imgname[32];
+  char imgname[32] = "";
   unsigned char *pixeldata;	/* returned from decode */
   unsigned int w, h;
   int d, size;
@@ -3307,7 +3359,7 @@ static int imgLoadPNGCmd(ClientData clientData, Tcl_Interp *interp,
   
   size = d*w*h;
 
-  sprintf(imgname, "img%d", imgCount++);
+  sprintf(imgname, "img%d", imgState(interp)->count++);
   if (!(newimage = initimage_withvals(w, h, d, imgname, pixeldata))) {
     Tcl_AppendResult(interp, argv[0], ": unable to create image ", imgname, 
 		     (char *) NULL);
@@ -3399,7 +3451,7 @@ static int imgAddAlphaCmd(ClientData clientData, Tcl_Interp *interp,
   IMG_IMAGE *rgbimage, *alphaimage, *newimage;
 
   int i, j, k = 0, m, n;
-  static char imgname[32];
+  char imgname[32] = "";
 
   if (argc < 2) {
     Tcl_AppendResult(interp, "usage: ",
@@ -3425,7 +3477,7 @@ static int imgAddAlphaCmd(ClientData clientData, Tcl_Interp *interp,
   n = rgbimage->width * rgbimage->height;
 
 
-  sprintf(imgname, "img%d", imgCount++);
+  sprintf(imgname, "img%d", imgState(interp)->count++);
   if (!(newimage = initimage(rgbimage->width, rgbimage->height, 4, imgname))) {
     Tcl_AppendResult(interp, argv[0], ": unable to create image ", imgname, 
 		     (char *) NULL);

@@ -273,70 +273,44 @@ IMG_IMAGE *CImg_drawPolygon(IMG_IMAGE *img, int np, float *x, float *y,
 }
 
 
-int pointInPolygon(int polySides, float polyX[], float polyY[], 
-		   float x, float y) 
+/*
+ * img_drawPolygon and img_fillPolygonOutside color the inside, or the outside,
+ * of a polygon together with its outline.  They used to draw the outline and
+ * flood fill from a point on the wanted side, which depended on finding such a
+ * point, leaked where the outline left the image, and filled one part only of
+ * a polygon that the image border, or a narrow neck, cut in several.
+ *
+ * This marks each pixel as outside (0), inside (1, what draw_polygon() fills
+ * line by line, by the even-odd rule) or on the outline (2).  The mask has a
+ * margin of one pixel, so pixel x,y of the image is x+1,y+1 here: draw_line()
+ * drops pixels of the border that rounding errors put just outside the image.
+ */
+enum { POLY_OUTSIDE = 0, POLY_INSIDE = 1, POLY_OUTLINE = 2 };
+
+static CImg<unsigned char> polygon_mask(int width, int height,
+					int np, float *x, float *y)
 {
-  int      i, j=polySides-1 ;
-  int      oddNodes=0      ;
-
-  for (i=0; i<polySides; i++) {
-    if ((polyY[i]< y && polyY[j]>=y
-    ||   polyY[j]< y && polyY[i]>=y)
-    &&  (polyX[i]<=x || polyX[j]<=x)) {
-      if (polyX[i]+(y-polyY[i])/(polyY[j]-polyY[i])*(polyX[j]-polyX[i])<x) {
-        oddNodes=!oddNodes; }}
-    j=i; }
-
-  return oddNodes; 
+  CImg<unsigned char> mask(width + 2, height + 2, 1, 1, POLY_OUTSIDE);
+  const unsigned char inside[] = { POLY_INSIDE }, outline[] = { POLY_OUTLINE };
+  CImg<int> corners(np, 2);
+  for (int i = 0; i < np; i++) {
+    corners(i,0) = (int) cimg::round(x[i]) + 1;
+    corners(i,1) = (int) cimg::round(y[i]) + 1;
+  }
+  mask.draw_polygon(corners, inside);
+  mask.draw_polygon(corners, outline, 1, 0xffffffff);
+  return mask;
 }
 
 IMG_IMAGE *CImg_drawPolygonAlt(IMG_IMAGE *img, int np, float *x, float *y, 
 			       unsigned char *color, unsigned int pattern,
 			       char *name) 
 {
-  CImg<unsigned char> image;
-  image = img2cimg(img);
-  
-  CImgList<float> points;
-  int i;
-  int maxtries = 2000, tries = 0;
-  float fillx, filly;
-  for (i = 0; i < np; i++) {
-    points.insert(CImg<>::vector(x[i],y[i]));
-  }
-  
-  CImg<> npoints = points>'x';
-
-  image.draw_polygon(npoints, color, 1, 0xffffffff);
-
-  /* Pick a flood-fill seed inside the polygon. Try the polygon's
-     centroid first (always inside a convex polygon); fall back to the
-     image center; then sample random points within the polygon's
-     bounding box. Previously this used `rand()*image.width()` which
-     overflows to garbage out-of-bounds coordinates, so the fallback
-     never found a valid seed and small/off-center polygons were drawn
-     as outlines only. */
-  float cx = 0.0f, cy = 0.0f;
-  float xmin = x[0], xmax = x[0], ymin = y[0], ymax = y[0];
-  for (i = 0; i < np; i++) {
-    cx += x[i]; cy += y[i];
-    if (x[i] < xmin) xmin = x[i]; if (x[i] > xmax) xmax = x[i];
-    if (y[i] < ymin) ymin = y[i]; if (y[i] > ymax) ymax = y[i];
-  }
-  cx /= np; cy /= np;
-
-  fillx = cx; filly = cy;
-  if (!pointInPolygon(np, x, y, fillx, filly)) {
-    fillx = image.width()  / 2.0f;
-    filly = image.height() / 2.0f;
-    while (!pointInPolygon(np, x, y, fillx, filly)) {
-      fillx = xmin + ((float) rand() / (float) RAND_MAX) * (xmax - xmin);
-      filly = ymin + ((float) rand() / (float) RAND_MAX) * (ymax - ymin);
-      if (tries++ > maxtries) break;
-    }
-  }
-  if (tries <= maxtries) {
-    image.draw_fill(fillx, filly, color);
+  CImg<unsigned char> image = img2cimg(img);
+  CImg<unsigned char> mask = polygon_mask(image.width(), image.height(),
+					  np, x, y);
+  cimg_forXYC(image, px, py, c) {
+    if (mask(px+1, py+1) != POLY_OUTSIDE) image(px, py, 0, c) = color[c];
   }
   return(cimg2img(image, name));
 }
@@ -391,37 +365,11 @@ IMG_IMAGE *CImg_fillPolygonOutside(IMG_IMAGE *img, int np, float *x, float *y,
 				   char *name)
 {
   CImg<unsigned char> image = img2cimg(img);
-  CImgList<float> points;
-  int i;
-  int maxtries = 2000, tries = 0;
-  float fillx, filly;
-  for (i = 0; i < np; i++) {
-    points.insert(CImg<>::vector(x[i],y[i]));
+  CImg<unsigned char> mask = polygon_mask(image.width(), image.height(),
+					  np, x, y);
+  cimg_forXYC(image, px, py, c) {
+    if (mask(px+1, py+1) != POLY_INSIDE) image(px, py, 0, c) = color[c];
   }
-  
-  CImg<> npoints = points>'x';
-  image.draw_polygon(npoints, color, 1, 0xffffffff);
-
-  /* Pick a flood-fill seed OUTSIDE the polygon. Same `rand()` overflow
-     bug as in CImg_drawPolygonAlt was here too -- fixed identically.
-     The image corners are guaranteed outside any polygon that fits
-     within the image, so try those first before falling back to
-     random sampling within the image. */
-  fillx = 0.0f;
-  filly = 0.0f;
-  if (pointInPolygon(np, x, y, fillx, filly)) {
-    fillx = (float) image.width()  - 1.0f;
-    filly = (float) image.height() - 1.0f;
-    while (pointInPolygon(np, x, y, fillx, filly)) {
-      fillx = ((float) rand() / (float) RAND_MAX) * (float) image.width();
-      filly = ((float) rand() / (float) RAND_MAX) * (float) image.height();
-      if (tries++ > maxtries) break;
-    }
-  }
-  if (tries <= maxtries) {
-    image.draw_fill(fillx, filly, color);
-  }
-
   return(cimg2img(image, name));
 }
 
