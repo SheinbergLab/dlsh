@@ -66,7 +66,8 @@ jobs:
           tar xzf tk-src.tar.gz
           cd tk-${{ env.TK_TAG }}/unix
           ./configure --prefix=${{ github.workspace }}/tk-install \
-            --with-tcl=${{ github.workspace }}/tcl-install/lib
+            --with-tcl=${{ github.workspace }}/tcl-install/lib \
+            --disable-bidi   # else Tk 9.1 requires HarfBuzz (see CMakeLists.txt)
           make -j$(nproc)
           make install
 
@@ -168,7 +169,8 @@ jobs:
           tar xzf tk-src.tar.gz
           cd tk-${{ env.TK_TAG }}/unix
           ./configure --prefix=${{ github.workspace }}/tk-install \
-            --with-tcl=${{ github.workspace }}/tcl-install/lib
+            --with-tcl=${{ github.workspace }}/tcl-install/lib \
+            --disable-bidi   # else Tk 9.1 requires HarfBuzz (see CMakeLists.txt)
           make -j$(nproc)
           make install
 
