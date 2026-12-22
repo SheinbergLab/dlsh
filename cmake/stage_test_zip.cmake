@@ -10,9 +10,11 @@
 # loads from.
 #
 #   cmake -DOUT=<zip> -DSTAGE=<dir> -DVFS=<vfs/lib> -DPLAT=<os>/<arch>
-#         "-DLIBS=dlsh=<libdlsh>|impro=<libimpro>|..." -P stage_test_zip.cmake
+#         -DLIBS_FILE=<file> -P stage_test_zip.cmake
+#
+# LIBS_FILE holds "dlsh=<libdlsh>|impro=<libimpro>|...".
 
-foreach(v OUT STAGE VFS PLAT LIBS)
+foreach(v OUT STAGE VFS PLAT LIBS_FILE)
   if(NOT DEFINED ${v})
     message(FATAL_ERROR "stage_test_zip: -D${v}=... is required")
   endif()
@@ -24,7 +26,8 @@ file(COPY "${VFS}/" DESTINATION "${STAGE}/lib")
 
 # libdlsh is required; a package library that was not built (CI builds only
 # the dlsh and dlsh_interp targets) is left out, and tests that need it skip
-string(REPLACE "|" ";" libs "${LIBS}")
+file(READ "${LIBS_FILE}" libs)
+string(REPLACE "|" ";" libs "${libs}")
 set(staged "")
 foreach(pair IN LISTS libs)
   string(FIND "${pair}" "=" eq)
@@ -42,8 +45,14 @@ foreach(pair IN LISTS libs)
   list(APPEND staged ${pkg})
 endforeach()
 
+# the real zip, not `cmake -E tar --format=zip`: Tcl's zipfs can't read what
+# some CMake versions write on Linux (see dlsh_bundle_appzip.cmake)
+find_program(ZIP_TOOL zip)
+if(NOT ZIP_TOOL)
+  message(FATAL_ERROR "stage_test_zip: `zip` not found on PATH (required)")
+endif()
 file(REMOVE "${OUT}")
-execute_process(COMMAND "${CMAKE_COMMAND}" -E tar cf "${OUT}" --format=zip lib
+execute_process(COMMAND "${ZIP_TOOL}" -q -r -X "${OUT}" lib
                 WORKING_DIRECTORY "${STAGE}" RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
   message(FATAL_ERROR "stage_test_zip: writing ${OUT} failed (${rc})")

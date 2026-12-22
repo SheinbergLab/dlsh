@@ -565,8 +565,10 @@ if(DLSH_BUILD_INTERP)
                 set(_tk_winsys --enable-aqua --disable-framework)
             else()
                 # Linux: Tk's configure auto-detects X11; needs the X11 dev
-                # headers/libs present (libx11-dev et al.).
-                set(_tk_winsys "")
+                # headers/libs present (libx11-dev et al.). Tk 9.1 turns on
+                # right-to-left text by default, which would make HarfBuzz a
+                # requirement to build and to run dlsh; leave it off, as in 9.0.
+                set(_tk_winsys --disable-bidi)
             endif()
             set(_tk_bld ${CMAKE_BINARY_DIR}/dlsh-tk/build)
             set(_tk_lib ${_tk_bld}/libtcl9tk${DLSH_TCL_VERSION}.a)
@@ -592,7 +594,7 @@ if(DLSH_BUILD_INTERP)
                     "-framework ApplicationServices" "-framework UserNotifications"
                     "-weak_framework UniformTypeIdentifiers")
             else()
-                target_link_libraries(dlsh_interp PRIVATE X11 Xft fontconfig Xss Xext)
+                target_link_libraries(dlsh_interp PRIVATE X11 Xft fontconfig Xss Xext Xrender)
             endif()
             set(_tk_libdir ${tk_SOURCE_DIR}/library)
         endif()
@@ -725,6 +727,11 @@ if(DLSH_BUILD_INTERP)
             endif()
         endif()
     endforeach()
+    # The list goes in a file, not on the test's command line: since CMake 4.5
+    # ctest won't run a test whose command names a target's file that was not
+    # built, and leaving some packages unbuilt is fine here (CI does).
+    set(_zip_libs_file ${CMAKE_BINARY_DIR}/test-zip-libs-$<CONFIG>.txt)
+    file(GENERATE OUTPUT ${_zip_libs_file} CONTENT "${_zip_libs}")
     set(DLSH_TEST_ZIP ${CMAKE_BINARY_DIR}/test-dlsh.zip)
     add_test(NAME stage_test_zip
              COMMAND ${CMAKE_COMMAND}
@@ -732,7 +739,7 @@ if(DLSH_BUILD_INTERP)
                      -DSTAGE=${CMAKE_BINARY_DIR}/test-zipstage
                      -DVFS=${CMAKE_CURRENT_SOURCE_DIR}/vfs/lib
                      -DPLAT=${CMAKE_SYSTEM_NAME}/${CMAKE_SYSTEM_PROCESSOR}
-                     "-DLIBS=${_zip_libs}"
+                     -DLIBS_FILE=${_zip_libs_file}
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/stage_test_zip.cmake)
     set_tests_properties(stage_test_zip PROPERTIES
         LABELS dlsh FIXTURES_SETUP dlsh_test_zip TIMEOUT 120)
