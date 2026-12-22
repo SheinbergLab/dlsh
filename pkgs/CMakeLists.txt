@@ -154,6 +154,21 @@ endforeach()
 # Our C/C++ packages (from pkgs/)
 ###############################
 
+# Every package compiles against the Tcl this build fetched, never a Tcl that
+# happens to be installed (Homebrew, /usr/local). Set here, before the
+# subdirectories, so it comes ahead of any include path a package adds itself.
+# Headers from another Tcl compile and load cleanly, then crash: 9.1's
+# Tcl_FindHashEntry macro, for one, does not work in a 9.0 interpreter.
+include_directories(
+    ${tcl_SOURCE_DIR}/generic
+    ${tcl_SOURCE_DIR}/libtommath
+)
+if(WIN32)
+    include_directories(${tcl_SOURCE_DIR}/win)
+else()
+    include_directories(${tcl_SOURCE_DIR}/unix)
+endif()
+
 # Add subdirectories - each should define its target
 add_subdirectory(${CMAKE_SOURCE_DIR}/pkgs/trajectory_analysis)
 add_subdirectory(${CMAKE_SOURCE_DIR}/pkgs/curve)
